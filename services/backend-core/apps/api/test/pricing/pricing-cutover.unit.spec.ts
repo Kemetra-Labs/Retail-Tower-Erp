@@ -27,6 +27,11 @@ describe("checkEvidence", () => {
     expect(() => checkEvidence(broken, rules)).toThrow("evidence_missing");
   });
 
+  it("refuses a null item as missing evidence", () => {
+    const broken = { ...rehearsal, items: { ...rehearsal.items, census: null } } as unknown as CutoverEvidence;
+    expect(() => checkEvidence(broken, rules)).toThrow("evidence_missing");
+  });
+
   it("expires only the evidence about the tenant's data at the last flip", () => {
     const later = new Date("2026-12-02T00:00:00.000Z");
     expect(() => checkEvidence(rehearsal, { ...rules, lastFlipAt: later })).toThrow("evidence_stale");

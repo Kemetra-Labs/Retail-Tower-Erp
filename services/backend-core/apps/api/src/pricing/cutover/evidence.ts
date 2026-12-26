@@ -35,7 +35,7 @@ export function checkEvidence(
   }
   const missing = required.filter((name) => {
     const item = evidence.items[name];
-    return item === undefined || typeof item.ref !== "string" || item.ref.trim() === "" || Number.isNaN(Date.parse(item.at));
+    return item === undefined || item === null || typeof item.ref !== "string" || item.ref.trim() === "" || Number.isNaN(Date.parse(item.at));
   });
   if (missing.length > 0) throw new Refusal("evidence_missing", { missing });
   const since = rules.lastFlipAt;

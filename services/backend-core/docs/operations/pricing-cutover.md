@@ -41,7 +41,7 @@ connection at that moment is not seen, so a role with none refuses the cutover; 
 overrides that when you have checked the release another way. Its next start is covered by the release itself.
 
 Above 500,000 sweep rows add `--two-phase`. If such a run dies after its first step, `status` shows
-`cutover_in_progress`: run `resume` (same arguments as `cutover`) or `abort`.
+`cutover_in_progress`: run `resume` (the arguments of `cutover`, without `--two-phase`) or `abort`.
 
 ## Results
 
@@ -65,4 +65,5 @@ run takes the same locks: do not time it during trading hours.
 ## If an older release cannot start
 
 The startup guard of an older release refuses while any tenant is not on `legacy`. Start this release or a
-newer one; to go back, run `rollback` for every such tenant first, from this release's image.
+newer one; to go back, first use this release's image to run `abort` for every tenant in
+`cutover_in_progress` and `rollback` for every tenant on `pricing`.

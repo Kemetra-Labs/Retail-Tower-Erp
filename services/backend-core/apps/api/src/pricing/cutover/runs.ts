@@ -84,6 +84,18 @@ export async function setAuthority(client: Queryable, actor: Actor, change: Auth
   });
 }
 
+/**
+ * The flip value of the tenant's authority row. Every freeze, abort, cutover and rollback writes a new
+ * one, so an unchanged value proves no other run acted in between.
+ */
+export async function flipValue(client: Queryable, tenantId: string): Promise<string> {
+  const r = await client.query<{ v: string }>(
+    `SELECT authority_flip_sequence::text AS v FROM tenant_pricing_authority WHERE tenant_id = $1::uuid`,
+    [tenantId],
+  );
+  return r.rows[0]?.v ?? "";
+}
+
 /** Locks the tenant's authority row until the transaction ends and answers its value. */
 export async function lockAuthority(client: Queryable, tenantId: string): Promise<string> {
   const r = await client.query<{ authority: string }>(
@@ -167,24 +179,61 @@ export async function attempt(
     try {
       await record({}, onAbort);
     } catch (second) {
-      // The run is recorded even when the reset is not possible, and says the tenant is still frozen.
-      const stuck = { ...(onAbort === undefined ? {} : { stillFrozen: "run `resume` or `abort`" }), resetError: messageOf(second) };
-      try {
-        await record(stuck, undefined);
-      } catch (third) {
-        return { outcome: "failed", runId: null, reason, report: { ...report, ...stuck, runRowError: messageOf(third) } };
-      }
-      return { outcome: "failed", runId, reason, report: { ...report, ...stuck } };
+      return await afterFailedReset(a, { runId, reason, report, frozen: onAbort !== undefined }, second, record);
     }
     return { outcome: refused ? "refused" : "failed", runId, reason, report };
   }
 }
 
+interface FailedAttempt {
+  readonly runId: string;
+  readonly reason: string;
+  readonly report: Readonly<Record<string, unknown>>;
+  /** A committed freeze had to be reset. */
+  readonly frozen: boolean;
+}
+
+/**
+ * The reset or its run row failed. Its COMMIT may still have happened, so the row is looked up first; the
+ * run is then recorded without the reset, saying whether the tenant is still frozen.
+ */
+async function afterFailedReset(
+  a: Attempt,
+  failed: FailedAttempt,
+  error: unknown,
+  record: (extra: Record<string, unknown>, reset: undefined) => Promise<void>,
+): Promise<CutoverOutcome> {
+  const { runId, reason, report } = failed;
+  let authority: string | null;
+  try {
+    const found = await a.runner(async (client) => ({
+      run: (await client.query(`SELECT 1 FROM pricing_cutover_runs WHERE tenant_id = $1::uuid AND id = $2::uuid`, [a.actor.tenantId, runId])).rows.length,
+      authority: await tenantAuthority(client, a.actor.tenantId),
+    }));
+    if (found.run > 0) return { outcome: "failed", runId, reason, report };
+    authority = found.authority;
+  } catch {
+    authority = null;
+  }
+  const stillFrozen =
+    !failed.frozen || (authority !== null && authority !== "cutover_in_progress")
+      ? {}
+      : { stillFrozen: authority === null ? "unknown: run `status`" : "run `resume` or `abort`" };
+  const stuck = { ...stillFrozen, resetError: messageOf(error) };
+  try {
+    await record(stuck, undefined);
+  } catch (second) {
+    return { outcome: "failed", runId: null, reason, report: { ...report, ...stuck, runRowError: messageOf(second) } };
+  }
+  return { outcome: "failed", runId, reason, report: { ...report, ...stuck } };
+}
+
 async function afterUnknownCommit(a: Attempt, message: string): Promise<CutoverOutcome> {
   try {
     const found = await a.runner(async (client) => {
+      // This id is written only by the attempt's own transaction: found means it committed, an abort included.
       const r = await client.query<{ report: Record<string, unknown> }>(
-        `SELECT report FROM pricing_cutover_runs WHERE tenant_id = $1::uuid AND id = $2::uuid AND outcome = 'succeeded'`,
+        `SELECT report FROM pricing_cutover_runs WHERE tenant_id = $1::uuid AND id = $2::uuid`,
         [a.actor.tenantId, a.runId],
       );
       return { run: r.rows[0], authority: await tenantAuthority(client, a.actor.tenantId) };

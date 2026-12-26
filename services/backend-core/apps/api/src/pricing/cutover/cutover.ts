@@ -27,6 +27,7 @@ import {
   attempt,
   deadline,
   DryRun,
+  flipValue,
   limitTransaction,
   lockAuthority,
   nextFlipValue,
@@ -78,9 +79,10 @@ async function requireCapableRuntime(client: Queryable, req: CutoverRequest): Pr
   return roles;
 }
 
-/** Step 1 of the spec: everything checked before the transaction that changes anything. */
-async function preflight(client: Queryable, req: CutoverRequest): Promise<void> {
+/** Step 1 of the spec: everything checked before the transaction that changes anything. Answers the flip value it saw. */
+async function preflight(client: Queryable, req: CutoverRequest): Promise<string> {
   const { tenantId } = req.actor;
+  const seen = await flipValue(client, tenantId);
   const authority = await tenantAuthority(client, tenantId);
   const expected = req.resume ? "cutover_in_progress" : "legacy";
   if (authority !== expected) throw new Refusal(req.resume ? "no_cutover_to_resume" : "authority_not_legacy", { authority });
@@ -95,6 +97,7 @@ async function preflight(client: Queryable, req: CutoverRequest): Promise<void> 
   await requireCapableRuntime(client, req);
   const rows = await sweepRows(client, tenantId);
   if (rows > TWO_PHASE_ROWS && !req.twoPhase && !req.resume) throw new Refusal("two_phase_required", { sweepRows: rows, limit: TWO_PHASE_ROWS });
+  return seen;
 }
 
 async function takePublishLock(client: Queryable, tenantId: string): Promise<void> {
@@ -132,7 +135,7 @@ async function importAndSweep(client: PoolClient, req: CutoverRequest, check: ()
   if (imported.outcome === "refused") throw new Refusal(`import_${imported.reason}`, imported.detail);
   if (imported.exceptions.length > 0) throw new Refusal("import_exceptions", { count: imported.exceptions.length, exceptions: imported.exceptions.slice(0, 20) });
   check();
-  const sweep = await runEquivalenceSweep(client, tenantId, imported.at);
+  const sweep = await runEquivalenceSweep(client, tenantId, imported.at, 20, { checkpoint: check });
   if ("refused" in sweep) throw new Refusal("not_imported");
   if (!sweep.cutoverReady) throw new Refusal("sweep_not_equal", sweepSummary(sweep));
   check();
@@ -168,30 +171,40 @@ async function publishFlipRevision(client: Queryable, actor: Actor, at: Date): P
   return { revisionNo, stores: stores.length };
 }
 
-/** Phase 1 of the two-phase switch: commit the freeze. */
-async function freeze(client: PoolClient, req: CutoverRequest): Promise<void> {
+/** The evidence was checked, and the freeze made, in one epoch: another run since then ends this one. */
+async function requireSameEpoch(client: Queryable, tenantId: string, epoch: string): Promise<void> {
+  if ((await flipValue(client, tenantId)) !== epoch) throw new Refusal("authority_changed", { since: "preflight" });
+}
+
+/** Phase 1 of the two-phase switch: commit the freeze. Answers its flip value. */
+async function freeze(client: PoolClient, req: CutoverRequest, seen: string): Promise<string> {
   await limitTransaction(client, req.maxSeconds);
   await takePublishLock(client, req.actor.tenantId);
   const authority = await lockAuthority(client, req.actor.tenantId);
   if (authority !== "legacy") throw new Refusal("authority_not_legacy", { authority });
+  await requireSameEpoch(client, req.actor.tenantId, seen);
+  const flipSequence = await nextFlipValue(client);
   await setAuthority(client, req.actor, {
     authority: "cutover_in_progress",
-    flipSequence: await nextFlipValue(client),
+    flipSequence,
     runId: null,
     revisionNo: null,
     reason: "cutover started",
   });
+  return flipSequence;
 }
 
 /**
  * Resets a committed freeze to `legacy` and answers the flip value it wrote. It waits for the publish
  * lock (bounded): giving up at once would leave the tenant frozen.
  */
-async function unfreeze(client: PoolClient, actor: Actor): Promise<string> {
+async function unfreeze(client: PoolClient, actor: Actor, epoch?: string): Promise<string> {
   await client.query(`SELECT set_config('lock_timeout', '60s', true)`);
   await lockPricingPublish(client, actor.tenantId);
   const authority = await lockAuthority(client, actor.tenantId);
   if (authority !== "cutover_in_progress") throw new Refusal("no_cutover_to_abort", { authority });
+  // A failed run resets only its own freeze, never one another operator made since.
+  if (epoch !== undefined) await requireSameEpoch(client, actor.tenantId, epoch);
   const flipSequence = await nextFlipValue(client);
   await setAuthority(client, actor, { authority: "legacy", flipSequence, runId: null, revisionNo: null, reason: "cutover aborted" });
   return flipSequence;
@@ -202,9 +215,10 @@ export async function runCutover(runner: PricingRunner, req: CutoverRequest): Pr
   const runId = newId();
   const committedFreeze = !req.dryRun && (req.resume || req.twoPhase);
   const a = { kind: "cutover" as const, actor, runner, runId, record: !req.dryRun };
+  let epoch = "";
   const before = await attempt(a, async (client) => {
-    await preflight(client, req);
-    if (committedFreeze && !req.resume) await freeze(client, req);
+    epoch = await preflight(client, req);
+    if (committedFreeze && !req.resume) epoch = await freeze(client, req, epoch);
     return {};
   });
   if (before.outcome !== "succeeded") return before;
@@ -219,6 +233,7 @@ export async function runCutover(runner: PricingRunner, req: CutoverRequest): Pr
       const authority = await lockAuthority(client, actor.tenantId);
       const expected = committedFreeze ? "cutover_in_progress" : "legacy";
       if (authority !== expected) throw new Refusal("authority_changed", { authority, expected });
+      await requireSameEpoch(client, actor.tenantId, epoch);
       if (!committedFreeze) {
         // Uncommitted: seen by this transaction only, and it makes a legacy price write wait for the outcome.
         await client.query(`UPDATE tenant_pricing_authority SET authority = 'cutover_in_progress' WHERE tenant_id = $1::uuid`, [actor.tenantId]);
@@ -245,9 +260,11 @@ export async function runCutover(runner: PricingRunner, req: CutoverRequest): Pr
       const flipSequence = await nextFlipValue(client);
       await recordRun(client, actor, { id: runId, kind: "cutover", outcome: "succeeded", startedAt, revisionNo: published.revisionNo, flipSequence, report });
       await setAuthority(client, actor, { authority: "pricing", flipSequence, runId, revisionNo: published.revisionNo, reason: "cutover" });
+      // Again as the last statement: only the COMMIT follows.
+      check();
       return report;
     },
-    committedFreeze ? (client) => unfreeze(client, actor) : undefined,
+    committedFreeze ? (client) => unfreeze(client, actor, epoch) : undefined,
   );
 }
 

@@ -380,7 +380,9 @@ describe("pricing cutover and rollback", () => {
   maybe("rollback refuses to make a time-limited price permanent unless told to", async () => {
     evidenceFile = writeEvidence(new Date(Date.now() + 180_000));
     expect((await cutover()).result["outcome"]).toBe("succeeded");
-    await author([{ scope: "store", store: S2, product: P.a, price: "1.00", from: "2026-01-02 00:00:00", to: "2098-01-01 00:00:00" }]);
+    await author([{ scope: "store", store: S2, product: P.a, price: "1.00", from: "2026-01-02 00:00:00", to: "2099-01-01 00:00:00" }]);
+    // A later price that ends too does not take the time limit away.
+    await author([{ scope: "store", store: S2, product: P.a, price: "2.00", from: "2099-01-01 00:00:00", to: "2099-06-01 00:00:00" }]);
     const refused = await rollback();
     expect(refused.result["reason"]).toBe("time_limits_would_be_lost");
     expect((await authority()).authority).toBe("pricing");

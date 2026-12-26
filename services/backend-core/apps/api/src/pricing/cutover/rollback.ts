@@ -188,7 +188,7 @@ async function rollbackSteps(client: PoolClient, req: RollbackRequest, runId: st
   check();
   const written = await reverseProject(client, actor, book.currencyCode, resolved, check);
 
-  const options = { errorAsUnpriced: req.unpricedOnError };
+  const options = { errorAsUnpriced: req.unpricedOnError, checkpoint: check };
   // Before the delta import: the future events are still there, and so is the Book price of a cleared default.
   await requireEqual(client, tenantId, at, "reverse_projection_mismatch", { ...options, futurePass: false, bookLayerSkip: written.clearedDefaults });
   check();
@@ -218,15 +218,20 @@ async function rollbackSteps(client: PoolClient, req: RollbackRequest, runId: st
     projectionMismatches: last.projection.mismatches,
     sweep: { pairs: last.pairs, counts: last.counts },
   };
-  check();
   // A price that starts or ends during the run is on tills already; the rows written here predate it.
-  if (boundary !== null && boundary.getTime() <= (await clockNow(client)).getTime()) {
-    throw new Refusal("price_changed_during_rollback", { boundary: boundary.toISOString() });
-  }
+  const stillCurrent = async () => {
+    check();
+    if (boundary !== null && boundary.getTime() <= (await clockNow(client)).getTime()) {
+      throw new Refusal("price_changed_during_rollback", { boundary: boundary.toISOString() });
+    }
+  };
+  await stillCurrent();
   if (req.dryRun) throw new DryRun(report);
   const flipSequence = await nextFlipValue(client);
   await recordRun(client, actor, { id: runId, kind: "rollback", outcome: "succeeded", startedAt, revisionNo: imported.revisionNo, flipSequence, report });
   await setAuthority(client, actor, { authority: "legacy", flipSequence, runId, revisionNo: imported.revisionNo, reason: "rollback" });
+  // Again as the last statement: only the COMMIT follows.
+  await stillCurrent();
   return report;
 }
 

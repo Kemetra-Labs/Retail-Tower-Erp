@@ -291,6 +291,8 @@ function earliestFutureStart(
 
 /** RTV-21: how the rollback R1 asks for its own passes. */
 export interface SweepOptions {
+  /** Called before each product batch; throws to stop a run that is over its time budget. */
+  readonly checkpoint?: () => void;
   /** False: only the pass at `at` (R1's first check, before the delta import ends the future events). */
   readonly futurePass?: boolean;
   /** Products whose Book-layer pair is not compared: R1 cleared their default price on purpose. */
@@ -393,6 +395,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
       if (wire !== "not_priced") wireAmount.add(wire === "agrees", key.id, productId, legacy, pricing);
     };
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
+      options.checkpoint?.();
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await batchEvents(i, batch);
       if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, revision, at.getTime(), nextBoundaryMs);
