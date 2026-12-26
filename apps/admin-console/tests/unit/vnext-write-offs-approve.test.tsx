@@ -149,12 +149,14 @@ describe("the one confirm and the run", () => {
     rows(writeOff({ lines: [line] }), writeOff({ id: R2, lines: [line] }));
     mount(LIST);
     await screen.findByRole("button", { name: "Select all shown (2)" });
-    // Each alone is within the record, so neither row warns.
+    // Each row shows the record; each alone is within it, so neither row warns.
+    expect(screen.getAllByText("3 kg")).toHaveLength(2);
     expect(screen.queryByText(/more of this batch than is recorded/)).toBeNull();
     await click("Select all shown (2)");
     await click("Approve selected (2)");
     expect(inConfirm().getByText(/more of this batch than is recorded/)).toBeTruthy();
     expect(inConfirm().getByText("LOT-7")).toBeTruthy();
+    expect(inConfirm().getByText("3 kg")).toBeTruthy();
   });
 
   test("an unknown value is counted, not added as zero", async () => {

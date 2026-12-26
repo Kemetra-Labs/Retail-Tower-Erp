@@ -1,6 +1,8 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
+import { useT } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
 import type { WriteOffRequest } from "@/lib/write-off-queries";
+import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
 import {
   type ApproveRow,
   type ApproveRun,
@@ -111,8 +113,11 @@ function OverlapCheck({
   );
 }
 
-/** RTV-77 the batches the chosen requests together take below what is recorded, each said once. */
-function ShortBatches({
+/**
+ * RTV-77 what is recorded for each batch position the chosen requests take from, said once, with a
+ * warning where they together take more than that.
+ */
+function BatchFigures({
   c,
   chosen,
   stores,
@@ -121,28 +126,43 @@ function ShortBatches({
   chosen: WriteOffRequest[];
   stores: ReadonlyMap<string, string>;
 }>) {
+  const t = useT();
   const short = batchShortfalls(chosen);
-  const named = new Map(
+  const positions = new Map(
     chosen.flatMap((r) =>
       r.lines
-        .filter((l) => short.has(`${r.id}:${l.lineNo}`))
-        .map((l) => [`${r.storeId}|${l.trackingIdentityId}`, { storeId: r.storeId, line: l }]),
+        .filter((l) => l.recordedBatchQuantity != null)
+        .map((line) => {
+          const at = [
+            r.storeId,
+            line.trackingIdentityId,
+            line.stockLocationId,
+            line.inventoryStatus,
+          ];
+          return [
+            at.join("|"),
+            { storeId: r.storeId, line, short: short.has(`${r.id}:${line.lineNo}`) },
+          ] as const;
+        }),
     ),
   );
-  if (named.size === 0) return null;
+  if (positions.size === 0) return null;
   return (
-    <div className="d-wo-flag">
-      <p className="d-wo-flag">{c.batchShort}</p>
-      <ul className="d-wo-products">
-        {[...named].map(([key, { storeId, line }]) => (
-          <li key={key}>
-            <bdi>{stores.get(storeId) ?? c.nameUnknown}</bdi>
-            <ProductName c={c} line={line} />
-            <Mono value={line.trackingCode ?? ""} />
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul className="d-wo-products">
+      {[...positions].map(([key, { storeId, line, short: isShort }]) => (
+        <li key={key}>
+          <bdi>{stores.get(storeId) ?? c.nameUnknown}</bdi>
+          <ProductName c={c} line={line} />
+          <Mono value={line.trackingCode ?? ""} />
+          <span className="d-muted">{t(inventoryStatusKey(line.inventoryStatus))}</span>
+          <span>
+            {c.batchRecorded}:{" "}
+            <Mono value={`${fmtQty(line.recordedBatchQuantity ?? "0")} ${line.stockingUnit}`} />
+          </span>
+          {isShort ? <span className="d-wo-flag">{c.batchShort}</span> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -176,7 +196,7 @@ function Confirm({
             {c.total}:{" "}
             {total.value ? <ValueText c={c} value={total.value} /> : c.unknownCount(total.unknown)}
           </p>
-          <ShortBatches c={c} chosen={chosen} stores={stores} />
+          <BatchFigures c={c} chosen={chosen} stores={stores} />
           {needed.map((r) => (
             <OverlapCheck
               key={r.id}
