@@ -22,13 +22,13 @@ import { AUTH_LOOKUP_POOL, PG_POOL } from "../../src/database";
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";
 import { RequestIdInterceptor } from "../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../src/common/zod-validation.pipe";
-import { applyAllUpAndCreateAppRole, startPgEnv, type PgTestEnv } from "./postgres-container";
+import { applyAllUpAndCreateAppRole, startPgEnv, type PgTestEnv, type StartPgEnvOptions } from "./postgres-container";
 
 /** A migrated Postgres, or null when Docker is unavailable and skipping is allowed. */
-export async function startPgEnvOrSkip(label: string): Promise<PgTestEnv | null> {
+export async function startPgEnvOrSkip(label: string, opts?: StartPgEnvOptions): Promise<PgTestEnv | null> {
   let env: PgTestEnv;
   try {
-    env = await startPgEnv();
+    env = await startPgEnv(opts);
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] !== "1") throw new Error(`Container start failed: ${reason}`);

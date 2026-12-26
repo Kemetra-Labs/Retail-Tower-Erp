@@ -335,7 +335,8 @@ export async function offerOpeningPartsAgain(client: Queryable, workItemRefs: re
  * rows the feed held are offered on the next pull.
  *
  * RTV-92: a tenant with a books start date waits as a whole. Its stores are not released one by one; when the
- * `opening_ledger` posts, everything that waited is put back in the order it had. Without a start date the ledger releases
+ * `opening_ledger` posts, everything that waited is put back in the
+ * order of its documents' own times (RTV-126). Without a start date the ledger releases
  * nothing.
  */
 export async function releaseAfterOpeningPosted(
@@ -346,7 +347,7 @@ export async function releaseAfterOpeningPosted(
 ): Promise<void> {
   const wait = await readBooksWait(client, tenantId);
   if (kind === "opening_ledger") {
-    if (wait !== null && !wait.waiting) await releaseWaitingPostings(client);
+    if (wait !== null && !wait.waiting) await releaseWaitingPostings(client, tenantId);
     return;
   }
   const r = await client.query<{ batch_id: string; store_id: string; store_open: boolean; batch_open: boolean }>(

@@ -61,6 +61,7 @@ import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
   isPurchasePostingKind,
+  moveWaitsToArrivals,
   releasePostingWaits,
   type PurchaseFeedPort,
   type PurchasePostingKind,
@@ -778,7 +779,8 @@ export class ErpnextPostingService {
         // RT-1513: a confirmed dispatch releases the receipt legs that waited for it, in this same transaction (the
         // tenant's feed sequence lock is held), so a new leg's sequence is past the Connector's cursor.
         if (row.kind === "transfer_dispatch" && recorded.outcome === "posted") {
-          await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
+          const arrivals = await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
+          await moveWaitsToArrivals(client, input.tenantId, input.workItemRef, arrivals);
         }
         // RT-1702: a posted opening stock part releases its store's held rows and, once the batch's stock is all
         // posted, its ledger; RTV-92: with a books start date, the ledger releases the whole tenant. In this same
@@ -786,11 +788,9 @@ export class ErpnextPostingService {
         if (isOpeningPostingKind(row.kind) && recorded.outcome === "posted") {
           await releaseAfterOpeningPosted(client, input.tenantId, input.workItemRef, row.kind);
         }
-        // RTV-42: a payment's final outcome, whatever it is, releases the returns that waited for it, in this same
-        // transaction under the feed sequence lock.
-        if (row.kind === "supplier_payment" && recorded.outcome !== "failed_transient") {
-          await releasePostingWaits(client, input.workItemRef);
-        }
+        // RTV-42, RTV-126: a final outcome, whatever it is, releases the postings that waited for this one, in this
+        // same transaction under the feed sequence lock.
+        if (recorded.outcome !== "failed_transient") await releasePostingWaits(client, input.workItemRef);
         return { replayed: false, outcome: recorded };
       },
     );
