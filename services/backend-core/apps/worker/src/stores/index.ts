@@ -3,5 +3,6 @@
  * through here, never with their own SQL on `stores`.
  */
 export { liveStoreNames } from "./live-store-names";
+export { openStoreNames } from "./open-store-names";
 export { activeStoreZones } from "./store-zones";
 export { storesRelationSql } from "./stores-sql";
