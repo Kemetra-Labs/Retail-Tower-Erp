@@ -10,7 +10,8 @@ import {
   type RegisterSupportFileDeps,
 } from '../support-file.js';
 
-vi.mock('electron', () => ({ BrowserWindow: { getFocusedWindow: () => null } }));
+const focused = vi.hoisted(() => ({ window: null as object | null }));
+vi.mock('electron', () => ({ BrowserWindow: { getFocusedWindow: () => focused.window } }));
 
 let dir: string;
 beforeEach(() => {
@@ -18,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
+  focused.window = null;
 });
 
 const electron = () => ({
@@ -31,7 +33,20 @@ const electron = () => ({
 
 const written = (): string => readFileSync(path.join(dir, 'out.txt'), 'utf8');
 
-function register(role: 'cashier' | 'manager' | 'admin', lock_state = 'active') {
+const paired = {
+  kind: 'paired',
+  tenant_id: 'tenant-1',
+  branch_id: 'branch-1',
+  terminal_id: 'terminal-1',
+  terminal_label: 'Ahmed till',
+};
+
+function register(
+  role: 'cashier' | 'manager' | 'admin',
+  lock_state = 'active',
+  getStatus: () => Promise<object> = () => Promise.resolve(paired),
+  chosenPrinter?: string,
+) {
   let handler: (() => Promise<unknown>) | undefined;
   const sql: string[] = [];
   const fakes = electron();
@@ -51,17 +66,10 @@ function register(role: 'cashier' | 'manager' | 'admin', lock_state = 'active') 
     mainLogger: { info: vi.fn(), warn: vi.fn() },
     operatorSessionManager: { getCurrent: () => ({ role, lock_state }) },
     pairingStore: {
-      getStatus: () =>
-        Promise.resolve({
-          kind: 'paired',
-          tenant_id: 'tenant-1',
-          branch_id: 'branch-1',
-          terminal_id: 'terminal-1',
-          terminal_label: 'Ahmed till',
-        }),
+      getStatus,
       getCurrentTerminalId: () => 'terminal-1',
     },
-    chosenPrinterName: () => undefined,
+    chosenPrinterName: () => chosenPrinter,
     connectionMonitor: { snapshot: () => ({ lastContactAt: '2026-12-26T07:00:00.000Z' }) },
   } as unknown as RegisterSupportFileDeps);
   return { call: () => handler?.(), sql, dialog: fakes.dialog };
@@ -95,5 +103,26 @@ describe('registerSupportFile', () => {
     });
     expect(written()).toContain('"startup_failure": "database_open"');
     expect(written()).toContain('"tenant_id": null');
+  });
+
+  it.each([
+    ['unpaired', () => Promise.resolve({ kind: 'unpaired' })],
+    ['unreadable', () => Promise.reject(new Error('token store'))],
+  ])('still saves when the pairing is %s', async (_name, getStatus) => {
+    const { call } = register('admin', 'active', getStatus, 'XP-80C');
+    await expect(call()).resolves.toEqual({ kind: 'saved' });
+    expect(written()).toContain('"tenant_id": null');
+    expect(written()).toContain('"sales_waiting": null');
+    expect(written()).toContain('"printer": "XP-80C"');
+  });
+
+  it('opens the save window on the till window, and writes nothing when it is closed', async () => {
+    focused.window = {};
+    const fakes = electron();
+    fakes.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' });
+    await expect(saveStartupSupportFile(fakes, 'unknown')).resolves.toEqual({
+      kind: 'cancelled',
+    });
+    expect(fakes.dialog.showSaveDialog.mock.calls.at(0)).toHaveLength(2);
   });
 });
