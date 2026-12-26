@@ -1636,6 +1636,9 @@ export class CartBridgeHandlers {
       ...(this.deps.planPromotions === undefined
         ? {}
         : { planPromotions: this.deps.planPromotions }),
+      ...(this.deps.pricing === undefined
+        ? {}
+        : { linePricing: (lineId: string) => this.deps.pricing?.pricingOf(lineId) ?? null }),
     });
 
     if (built.kind !== 'ok') return refuse(ENVELOPE_BUILD_REFUSAL[built.kind]);

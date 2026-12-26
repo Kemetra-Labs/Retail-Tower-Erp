@@ -423,6 +423,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesChange",
     path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
   },
+  // What was sold by product, with totals by payment type (RTV-167):
+  // `consoleGetSalesByProduct`. Read-only consumption; no YAML authored here.
+  {
+    name: "ConsoleSalesByProduct",
+    path: "services/backend-core/packages/contracts/openapi/console-sales-by-product.openapi.yaml",
+  },
   // Unusual results (RTV-82): the stores whose last full day is out of pattern,
   // for Today. `consoleListUnusualResults`, read-only.
   {
@@ -440,6 +446,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
   {
     name: "CashVariancePolicy",
     path: "services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml",
+  },
+  // Store receipt details (RTV-166): the store page's read and save, and the
+  // pairing form's pre-fill. The POS device read is not wrapped here.
+  {
+    name: "StoreReceiptDetails",
+    path: "services/backend-core/packages/contracts/openapi/store-receipt-details.openapi.yaml",
   },
   // Console Sentry tunnel (RT-632 contract #817 / runtime #818; RT-673): only
   // `consoleGetTelemetryConfig` is wrapped. The SDK posts envelopes to the

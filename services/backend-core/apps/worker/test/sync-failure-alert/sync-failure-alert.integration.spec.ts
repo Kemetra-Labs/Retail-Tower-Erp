@@ -612,7 +612,7 @@ describe("RT-1034 sync-failure alert (PostgreSQL)", () => {
     if (SKIP()) return;
     await seedSale(TENANT_A, STORE_A1, "failed-needs-repair");
     const repo = new PgSyncFailureAlertRepository(env!.app);
-    const observed = (await repo.observeConditions(TENANT_A))!;
+    const observed = (await repo.observeConditions(TENANT_A, T0))!;
     await repo.reconcileWindows(TENANT_A, observed, T0);
     // A concurrent sweep that observed "nothing" before the failure (re)appeared tries to close the window.
     const stale = await repo.reconcileWindows(TENANT_A, [], new Date(T0.getTime() + 1000));

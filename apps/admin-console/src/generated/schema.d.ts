@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ d85d1e8b50f2c361d8a50a0ab315826a19b5f961
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 8fbec755da3d03312bc77557ff913b9fbb723d56
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -23,9 +23,11 @@
 // - services/backend-core/packages/contracts/openapi/console-sales-summary.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-by-store.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/console-sales-by-product.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-unusual-results.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/morning-briefing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/cash-variance-policy.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/store-receipt-details.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-telemetry.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/erpnext-item-map.yaml
 // - services/backend-core/packages/contracts/openapi/console-item-setup.openapi.yaml
@@ -3502,6 +3504,15 @@ export namespace UnknownItemsSchema {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description RTV-165: `category_unavailable`. `category_id` is not an active category of the tenant (retired, or unknown). Nothing is written and the unknown item stays `pending`. */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         429: components["responses"]["TooManyRequests"];
       };
     };
@@ -5131,12 +5142,17 @@ export namespace ShiftClosesSchema {
       PositiveDecimalAmount: components["schemas"]["NonNegativeDecimalAmount"] & string;
       /** @description Exact-decimal amount as a string that may be negative. Used for `variance`: a shortage is negative, an overage positive. */
       SignedDecimalAmount: string;
-      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, device id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
+      /** @description One recorded close, as listed. Every key is always present; a value that was not recorded is `null`. `forcedReason` is a string when `closeKind` is `forced` and `null` when it is `normal`. No tenant id, payload hash or recording actor (see `ShiftCloseDetail`). The arithmetic holds exactly, as checked on ingest: `expectedCash = openingFloat + cashSalesTotal − cashRefundsTotal + payInTotal − payOutTotal` and `variance = countedCash − expectedCash`. */
       ShiftCloseSummary: {
         /** Format: uuid */
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
@@ -5193,6 +5209,11 @@ export namespace ShiftClosesSchema {
         shiftId: string;
         /** Format: uuid */
         storeId: string;
+        /**
+         * Format: uuid
+         * @description RTV-156. The till (device) the close came from.
+         */
+        deviceId?: string;
         currencyCode: components["schemas"]["CurrencyCode"];
         /**
          * Format: date-time
@@ -6201,7 +6222,7 @@ export namespace ConnectorHealthSchema {
          */
         sourceClockAt?: string;
         /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[];
         backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
         /** @description RTV-44. The time zone of the ERPNext site (`System Settings`), for example `Africa/Cairo`. Self-report; stored as sent. A name that is not known is accepted here and keeps stock counts off. */
         siteTimezone?: string;
@@ -6292,7 +6313,7 @@ export namespace ConnectorHealthSchema {
          */
         reportedFieldsAt?: string | null;
         /** @description RT-1427. The posting work-item kinds the Connector last reported accepting; null until reported (no evidence). */
-        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
+        acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger" | "drawer_cash" | "stock_write_off")[] | null;
         /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
         backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
         /** @description RTV-44. The last reported time zone of the ERPNext site; null until reported. */
@@ -9266,6 +9287,192 @@ export namespace ConsoleSalesChangeSchema {
   }
 }
 
+export namespace ConsoleSalesByProductSchema {
+  export interface paths {
+    "/api/v1/sales-by-product": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      /** Quantity and value sold by product, with totals by payment type. */
+      get: operations["consoleGetSalesByProduct"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+  }
+  export type webhooks = Record<string, never>;
+  export interface components {
+    schemas: {
+      /** @description Exact decimal with four fractional digits; may be negative. */
+      SignedAmount: string;
+      /** @description Exact decimal quantity in the row's unit. */
+      Quantity: string;
+      CurrencyCode: string;
+      ProductSales: {
+        /**
+         * Format: uuid
+         * @description The product the line was sold against; null when the line carried none.
+         */
+        productRef: string | null;
+        /** @description False when there is no such product in the catalog; `name` is then the name it was sold under. */
+        inCatalog: boolean;
+        name: string;
+        unit: string;
+        currencyCode: components["schemas"]["CurrencyCode"];
+        soldQuantity: components["schemas"]["Quantity"];
+        returnedQuantity: components["schemas"]["Quantity"];
+        netQuantity: components["schemas"]["Quantity"];
+        netValue: components["schemas"]["SignedAmount"];
+      };
+      SalesByProductTotals: {
+        currencyCode: components["schemas"]["CurrencyCode"];
+        productsNetValue: components["schemas"]["SignedAmount"];
+        otherAdjustments: components["schemas"]["SignedAmount"];
+        legacyRefunds: components["schemas"]["SignedAmount"];
+        netSales: components["schemas"]["SignedAmount"];
+      };
+      PaymentTotal: {
+        currencyCode: components["schemas"]["CurrencyCode"];
+        /** @description The tender method as the till recorded it (today `cash`, `card_external`, `voucher`), `on_account` or `unrecorded`. Open on purpose: a client shows a value it does not know as it is. */
+        method: string;
+        received: components["schemas"]["SignedAmount"];
+        givenBack: components["schemas"]["SignedAmount"];
+        net: components["schemas"]["SignedAmount"];
+      };
+      ConsoleSalesByProduct: {
+        /** @enum {string} */
+        scope: "store" | "all_in_scope";
+        /** Format: uuid */
+        storeRef: string | null;
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        /** Format: date-time */
+        asOf: string;
+        /** @constant */
+        completeness: "received_only";
+        totals: components["schemas"]["SalesByProductTotals"][];
+        payments: components["schemas"]["PaymentTotal"][];
+        items: components["schemas"]["ProductSales"][];
+        nextCursor: string | null;
+      };
+      Error: {
+        error: {
+          code: string;
+          message: string;
+          request_id: string;
+        };
+      };
+    };
+    responses: {
+      /** @description A malformed query or cursor (`validation_error`). */
+      ValidationFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description No valid session. */
+      Unauthorized: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description A refused role, or a store outside the caller's scope. */
+      NotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+      TooManyRequests: {
+        headers: {
+          "Retry-After": components["headers"]["ConsoleRetryAfter"];
+          /** @description Always `no-store` on a 429. */
+          "Cache-Control": "no-store";
+          /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+          "X-Request-Id": string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description Internal error. */
+      SystemFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+    parameters: never;
+    requestBodies: never;
+    headers: {
+      /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). */
+      ConsoleRetryAfter: number;
+    };
+    pathItems: never;
+  }
+  export type $defs = Record<string, never>;
+  export interface operations {
+    consoleGetSalesByProduct: {
+      parameters: {
+        query: {
+          /** @description One store of the caller's scope; omitted, every store in scope added together. */
+          store_id?: string;
+          /** @description First business date, inclusive, in each store's timezone. */
+          from: string;
+          /** @description Last business date, inclusive. `to >= from` and `to - from <= 30`, else 400. */
+          to: string;
+          /** @description A prior response's `nextCursor`, bound to the tenant, store, range and page size. */
+          cursor?: string;
+          page_size?: number;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description One page of products, with the totals of the whole range. */
+        200: {
+          headers: {
+            "Cache-Control"?: "no-store";
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleSalesByProduct"];
+          };
+        };
+        400: components["responses"]["ValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+  }
+}
+
 export namespace ConsoleUnusualResultsSchema {
   export interface paths {
     "/api/v1/unusual-results": {
@@ -10387,6 +10594,355 @@ export namespace CashVariancePolicySchema {
         404: components["responses"]["NotFound"];
         409: components["responses"]["Conflict"];
         422: components["responses"]["StoreOverrideUnprocessable"];
+        425: components["responses"]["IdempotencyInProgress"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+  }
+}
+
+export namespace StoreReceiptDetailsSchema {
+  export interface paths {
+    "/api/pos/v1/store/receipt-details": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      /**
+       * Read the paired terminal's store receipt details.
+       * @description The saved details of the device's own tenant and store, or `details: null`. Tenant and store come only from the device row; no query parameter is accepted. Send `If-None-Match` with the last `ETag`; unchanged is `304` with no body.
+       */
+      get: operations["posGetStoreReceiptDetails"];
+      put?: never;
+      post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/stores/{store_id}/receipt-details": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+          store_id: components["parameters"]["StoreId"];
+        };
+        cookie?: never;
+      };
+      /**
+       * Read a store's receipt details.
+       * @description The saved details with who saved them and when, or `current: null`. Roles `owner` / `tenant_admin` / `store_manager`.
+       */
+      get: operations["consoleGetStoreReceiptDetails"];
+      put?: never;
+      /**
+       * Save a store's receipt details.
+       * @description Saves a new revision and its audit row. Saving the values already current changes nothing and answers them. Roles `owner` / `tenant_admin`.
+       */
+      post: operations["consoleSetStoreReceiptDetails"];
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+  }
+  export type webhooks = Record<string, never>;
+  export interface components {
+    schemas: {
+      /** @description The three fields printed on a receipt, with the same bounds as the pairing code's. Never blank. */
+      ReceiptDetails: {
+        /** Format: uuid */
+        revisionId: string;
+        branchName: components["schemas"]["BranchName"];
+        branchAddress: components["schemas"]["BranchAddress"];
+        taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+      };
+      BranchName: string;
+      BranchAddress: string;
+      TaxRegistrationId: string;
+      DeviceStoreReceiptDetails: {
+        details: components["schemas"]["ReceiptDetails"] | null;
+      };
+      CurrentReceiptDetails: {
+        /** Format: uuid */
+        revisionId: string;
+        branchName: components["schemas"]["BranchName"];
+        branchAddress: components["schemas"]["BranchAddress"];
+        taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+        /** Format: date-time */
+        updatedAt: string;
+        /** Format: uuid */
+        updatedByUserId: string;
+      };
+      StoreReceiptDetails: {
+        /** Format: uuid */
+        storeId: string;
+        current: components["schemas"]["CurrentReceiptDetails"] | null;
+      };
+      SetStoreReceiptDetailsRequest: {
+        /** Format: uuid */
+        expectedRevisionId: string | null;
+        branchName: components["schemas"]["BranchName"];
+        branchAddress: components["schemas"]["BranchAddress"];
+        taxRegistrationId: components["schemas"]["TaxRegistrationId"];
+      };
+      /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII). */
+      Error: {
+        error: {
+          /** @description Stable machine-readable error code. */
+          code: string;
+          /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+          message: string;
+          /**
+           * Format: uuid
+           * @description Server-side correlation id.
+           */
+          request_id?: string;
+        };
+      };
+      /** @description The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope). */
+      IdempotencyInProgressBody: {
+        /** @constant */
+        error: "idempotency_in_progress";
+        retryAfterSec: number;
+      };
+    };
+    responses: {
+      /** @description 400 `validation_error`, a malformed path id, query or `If-None-Match`. Checked before any read. */
+      ReadValidationFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 400 `validation_error` (a malformed path id or body, a blank or too long value, an unknown key), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+      WriteValidationFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 404 `not_found`, non-disclosing. */
+      NotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409 `store_receipt_details_changed_concurrently` (reload and retry) or `idempotency_key_conflict`. Nothing is written. */
+      Conflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused (`SessionOnlyAdminGuard`). Non-disclosing. */
+      Unauthorized: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 401 `unauthorized`: a missing, invalid or revoked device token, or a non-device credential. Non-disclosing. */
+      DeviceUnauthorized: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 403 `origin_rejected` (RT-430): a cookie-authenticated save whose `Origin` is missing or not allowed. Nothing is written. */
+      OriginRejected: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 425 `idempotency_in_progress`: the first request with this `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. Nothing is written by this request. */
+      IdempotencyInProgress: {
+        headers: {
+          "Retry-After": components["headers"]["RetryAfterInProgress"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IdempotencyInProgressBody"];
+        };
+      };
+      /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+      SystemFailure: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+      TooManyRequests: {
+        headers: {
+          "Retry-After": components["headers"]["ConsoleRetryAfter"];
+          /** @description Always `no-store` on a 429. */
+          "Cache-Control": "no-store";
+          /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+          "X-Request-Id": string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+    };
+    parameters: {
+      /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+      StoreId: string;
+      /** @description REQUIRED on every save (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+      IdempotencyKey: string;
+      /** @description The last `ETag` received. */
+      IfNoneMatch: string;
+    };
+    requestBodies: never;
+    headers: {
+      /** @description RT-639. Present only when this device credential has 15 days or less left: the ISO-8601 instant `expires_at - 15 days` (the same instant as `rotate_after` in the `posRotateTerminalToken` response). The terminal rotates at or after it. Absent while more than 15 days remain. Never carries token material. See `pos-terminal-pairing.openapi.yaml`, "Credential rotation". */
+      DeviceTokenRotateAfter: string;
+      /** @description RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or less left), `warning` (10 or less), `urgent` (3 or less, or already past `expires_at`). The server keeps no per-device state, so it sends the stage on every response while it holds; the terminal shows each stage the first time it sees it. */
+      DeviceTokenRotateStage: "notice" | "warning" | "urgent";
+      /** @description Always `no-cache, private`; the POS revalidates every read. */
+      CacheControl: "no-cache, private";
+      /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`200`). Absent on a first-time save. */
+      IdempotentReplayed: boolean;
+      /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+      RetryAfterInProgress: number;
+      /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS `RetryAfter` header. */
+      ConsoleRetryAfter: number;
+      /** @description Strong ETag, the quoted lowercase hex SHA-256 of the response body's canonical JSON. */
+      ETag: string;
+    };
+    pathItems: never;
+  }
+  export type $defs = Record<string, never>;
+  export interface operations {
+    posGetStoreReceiptDetails: {
+      parameters: {
+        query?: never;
+        header?: {
+          /** @description The last `ETag` received. */
+          "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The store's details. */
+        200: {
+          headers: {
+            "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+            "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+            ETag: components["headers"]["ETag"];
+            "Cache-Control": components["headers"]["CacheControl"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["DeviceStoreReceiptDetails"];
+          };
+        };
+        /** @description Unchanged since the `If-None-Match` ETag. No body. */
+        304: {
+          headers: {
+            "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+            "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+            ETag: components["headers"]["ETag"];
+            "Cache-Control": components["headers"]["CacheControl"];
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        400: components["responses"]["ReadValidationFailure"];
+        401: components["responses"]["DeviceUnauthorized"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleGetStoreReceiptDetails: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+          store_id: components["parameters"]["StoreId"];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The store's details. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["StoreReceiptDetails"];
+          };
+        };
+        400: components["responses"]["ReadValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleSetStoreReceiptDetails: {
+      parameters: {
+        query?: never;
+        header: {
+          /** @description REQUIRED on every save (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+          "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        };
+        path: {
+          /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+          store_id: components["parameters"]["StoreId"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["SetStoreReceiptDetailsRequest"];
+        };
+      };
+      responses: {
+        /** @description The details now current. */
+        200: {
+          headers: {
+            "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["StoreReceiptDetails"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["NotFound"];
+        409: components["responses"]["Conflict"];
         425: components["responses"]["IdempotencyInProgress"];
         429: components["responses"]["TooManyRequests"];
         500: components["responses"]["SystemFailure"];
@@ -19594,7 +20150,51 @@ export namespace ConsoleCatalogSchema {
        */
       get: operations["consoleListCatalogCategories"];
       put?: never;
+      /**
+       * Create a catalog category (RTV-165).
+       * @description Creates one active category in the session's tenant. Roles `owner` / `tenant_admin` with access to every store. A `name` an active category of the tenant already holds is 409 `category_name_conflict`. An identical retry with the same `Idempotency-Key` replays the stored `201` with `Idempotent-Replayed: true` and creates nothing.
+       */
+      post: operations["consoleCreateCatalogCategory"];
+      delete?: never;
+      options?: never;
+      head?: never;
+      patch?: never;
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
       post?: never;
+      delete?: never;
+      options?: never;
+      head?: never;
+      /**
+       * Rename a catalog category (RTV-165).
+       * @description Renames one active category. Roles `owner` / `tenant_admin` with access to every store. An `expectedUpdatedAt` that is not the category's current `updatedAt` is 409 `stale_write`; a `name` another active category holds is 409 `category_name_conflict`. Every accepted rename gives a strictly later `updatedAt`. Its products and offers keep it.
+       */
+      patch: operations["consoleRenameCatalogCategory"];
+      trace?: never;
+    };
+    "/api/v1/catalog/categories/{categoryId}/retire": {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      get?: never;
+      put?: never;
+      /**
+       * Retire a catalog category (RTV-165).
+       * @description Retires one active category that nothing live uses, else 409 `category_in_use`. Roles `owner` / `tenant_admin` with access to every store. It leaves `consoleListCatalogCategories` and takes no new product; a second retire is the 404.
+       */
+      post: operations["consoleRetireCatalogCategory"];
       delete?: never;
       options?: never;
       head?: never;
@@ -19988,6 +20588,21 @@ export namespace ConsoleCatalogSchema {
       };
       /** @description RT-1334. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
       BrandName: string;
+      /** @description RTV-165. 1 to 200 characters with at least one that is not whitespace, and no NUL. Stored as sent (no trimming) and compared exactly. */
+      CategoryName: string;
+      /** @description RTV-165. A new active category. */
+      CreateCatalogCategoryRequest: {
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's new name and the `updatedAt` last read. */
+      RenameCatalogCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+        name: components["schemas"]["CategoryName"];
+      };
+      /** @description RTV-165. The category's `updatedAt` last read. */
+      RetireCategoryRequest: {
+        expectedUpdatedAt: components["schemas"]["ExpectedUpdatedAt"];
+      };
       /** @description RT-1334. A new active brand. */
       CreateCatalogBrandRequest: {
         name: components["schemas"]["BrandName"];
@@ -20224,6 +20839,42 @@ export namespace ConsoleCatalogSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
+      /** @description not_found (404), non-disclosing: identical for a role outside the write's list, a caller without access to every store and, on the rename and the retire, a category of another tenant, an absent category and a retired one. Nothing is written. */
+      CategoryNotFound: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `idempotency_key_conflict` (the same `Idempotency-Key` was used with a different body); `category_name_conflict` (an active category of the tenant already has this name; the body never names it). Nothing is written. */
+      CategoryCreateConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_name_conflict` (another active category of the tenant has this name). Nothing is written. */
+      CategoryRenameConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
+      /** @description 409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the category's current `updatedAt`); `category_in_use` (a product that is not retired, or a live offer or offer draft, still names it). Nothing is written. */
+      CategoryRetireConflict: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Error"];
+        };
+      };
       /** @description 422 `override_empty`: after the change the override would hold no overridden field (no `isActive`, no `taxCategory` and no price). Retire it with `consoleRetireStoreOverride` instead. Nothing is written. */
       OverrideEmpty: {
         headers: {
@@ -20267,6 +20918,8 @@ export namespace ConsoleCatalogSchema {
       StoreIdPath: string;
       /** @description The brand id (`tenant_product_brands.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
       BrandIdPath: string;
+      /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+      CategoryIdPath: string;
       /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
       IdempotencyKey: string;
     };
@@ -20453,6 +21106,113 @@ export namespace ConsoleCatalogSchema {
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
         404: components["responses"]["NotFound"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleCreateCatalogCategory: {
+      parameters: {
+        query?: never;
+        header: {
+          /** @description REQUIRED on `consoleCreateCatalogProduct` and `consoleCreateCatalogBrand`: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor and tenant. An identical retry replays the stored `201` with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+          "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Created. The body is the new category. */
+        201: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryCreateConflict"];
+        425: components["responses"]["IdempotencyInProgress"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRenameCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RenameCatalogCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Renamed. The body is the category after the change. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRenameConflict"];
+        429: components["responses"]["TooManyRequests"];
+        500: components["responses"]["SystemFailure"];
+      };
+    };
+    consoleRetireCatalogCategory: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The category id (`tenant_product_categories.id`). Case insensitive. A value that is not a UUID is 400 `validation_error` and never reaches the database. */
+          categoryId: components["parameters"]["CategoryIdPath"];
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["RetireCategoryRequest"];
+        };
+      };
+      responses: {
+        /** @description Retired. The body is the category as retired. */
+        200: {
+          headers: {
+            "Cache-Control": components["headers"]["CacheControlNoStore"];
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ConsoleCatalogCategory"];
+          };
+        };
+        400: components["responses"]["WriteValidationFailure"];
+        401: components["responses"]["Unauthorized"];
+        403: components["responses"]["OriginRejected"];
+        404: components["responses"]["CategoryNotFound"];
+        409: components["responses"]["CategoryRetireConflict"];
         429: components["responses"]["TooManyRequests"];
         500: components["responses"]["SystemFailure"];
       };
@@ -37167,6 +37927,6 @@ export namespace PricingOfflineSettingsSchema {
   }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ConsoleItemSetupSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ConsoleItemSetupSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ConsoleItemSetupSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & ConsoleSalesChangeSchema.paths & ConsoleSalesByProductSchema.paths & ConsoleUnusualResultsSchema.paths & MorningBriefingSchema.paths & CashVariancePolicySchema.paths & StoreReceiptDetailsSchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ConsoleItemSetupSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & AiManagerCatalogExplainSchema.paths & AiManagerStockExplainSchema.paths & AiAnswerFeedbackSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & NotSellingSchema.paths & CashierExceptionsSchema.paths & CashDifferencesSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & ConsoleSalesChangeSchema.components & ConsoleSalesByProductSchema.components & ConsoleUnusualResultsSchema.components & MorningBriefingSchema.components & CashVariancePolicySchema.components & StoreReceiptDetailsSchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ConsoleItemSetupSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & AiAnswerFeedbackSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & NotSellingSchema.components & CashierExceptionsSchema.components & CashDifferencesSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & ConsoleSalesChangeSchema.operations & ConsoleSalesByProductSchema.operations & ConsoleUnusualResultsSchema.operations & MorningBriefingSchema.operations & CashVariancePolicySchema.operations & StoreReceiptDetailsSchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ConsoleItemSetupSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & AiManagerCatalogExplainSchema.operations & AiManagerStockExplainSchema.operations & AiAnswerFeedbackSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & NotSellingSchema.operations & CashierExceptionsSchema.operations & CashDifferencesSchema.operations & PricingOfflineSettingsSchema.operations;

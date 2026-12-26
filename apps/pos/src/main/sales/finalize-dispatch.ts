@@ -17,8 +17,8 @@
  *   2. `payment_attempts` — envelope_subtotal_minor + tenant/branch/terminal
  *      + operator_session_id.
  *   3. `payment_tender_lines` (applied) — tender summary + cash change due.
- *   4. `terminal_assignment` — terminal_label + the four receipt-header gap
- *      fields (branch_name, branch_address, tenant_tax_registration_id).
+ *   4. `terminal_assignment` — terminal_label + the receipt-header fields, which
+ *      the store's saved receipt details override (RTV-166, `receiptHeader`).
  *   5. `carts.handoff_envelope_json` — the frozen `LineSnapshot[]` for
  *      byte-stable reprints (FR-015/FR-016).
  *   6. RT-856 — `audit_events` (`cart.discount.manager_authorized`) — the
@@ -36,7 +36,11 @@
  * and skip a malformed/incomplete settlement without crashing the tick.
  */
 
+import type { SaleLineSnapshot } from './freeze-line-discounts.js';
+import { DEFAULT_FRESHNESS } from '../pricing/wire.js';
+import type { SalePricingContext } from '../../shared/sales/sale-line-pricing.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { createDetailsCache } from '../receipt-details/details-cache.js';
 import type {
   DiscountPlaceholderSnapshot,
   LineSnapshot,
@@ -117,6 +121,8 @@ interface TenderLineRow {
 
 interface TerminalAssignmentRow {
   terminal_label: string;
+  tenant_id: string;
+  branch_id: string;
   branch_name: string | null;
   branch_address: string | null;
   tenant_tax_registration_id: string | null;
@@ -219,6 +225,38 @@ function toTenderSummary(row: TenderLineRow): FinalizeTenderLineSummary {
   };
 }
 
+type ReceiptHeader = Pick<
+  FinalizeInput,
+  'branch_name' | 'branch_address' | 'tenant_tax_registration_id'
+>;
+
+/**
+ * RTV-166 — what a new sale prints: the store's details as last read from the
+ * server, else the values typed at pairing. The set is taken whole from one
+ * source, and null (the sale is refused) only when neither has all three.
+ */
+function receiptHeader(
+  db: DatabaseHandle,
+  assignment: TerminalAssignmentRow,
+): ReceiptHeader | null {
+  const cached = createDetailsCache(db).read({
+    tenantId: assignment.tenant_id,
+    branchId: assignment.branch_id,
+  });
+  if (cached !== null) {
+    return {
+      branch_name: cached.details.branchName,
+      branch_address: cached.details.branchAddress,
+      tenant_tax_registration_id: cached.details.taxRegistrationId,
+    };
+  }
+  const { branch_name, branch_address, tenant_tax_registration_id } = assignment;
+  if (branch_name === null || branch_address === null || tenant_tax_registration_id === null) {
+    return null;
+  }
+  return { branch_name, branch_address, tenant_tax_registration_id };
+}
+
 /**
  * Step 3: the attempt's applied tender lines and the cash change due. RT-362:
  * each line carries its identity; the id breaks an `apply_order` tie so a
@@ -242,6 +280,31 @@ function appliedTenders(
       (sum, row) => sum + (row.tender_type === 'cash' ? (row.change_due_minor ?? 0) : 0),
       0,
     ),
+  };
+}
+
+/**
+ * RTV-20 B5: the offline setting and the last good price check, read now so that they stay with the sale.
+ * Nothing for a sale with no line from the price list.
+ */
+function pricingContextOf(
+  db: DatabaseHandle,
+  lines: readonly SaleLineSnapshot[],
+): Pick<FinalizeInput, 'pricing_context'> {
+  if (!lines.some((line) => line.pricing !== undefined)) return {};
+  const row = (
+    db.prepare(
+      `SELECT offline_mode, last_check_ms FROM pricing_sync_state WHERE id = 1`,
+    ) as PrepareGet<{
+      offline_mode: SalePricingContext['offlineMode'] | null;
+      last_check_ms: number | null;
+    }>
+  ).get();
+  return {
+    pricing_context: {
+      offlineMode: row?.offline_mode ?? DEFAULT_FRESHNESS.offlineMode,
+      lastCheckMs: row?.last_check_ms ?? null,
+    },
   };
 }
 
@@ -307,18 +370,16 @@ export function buildFinalizeInput(deps: BuildFinalizeInputDeps): BuildFinalizeI
   // 3 — the applied tender lines (the durable source of the tender summary).
   const { tender_lines_summary, total_change_due_minor } = appliedTenders(db, payment_attempt_id);
 
-  // 4 —the terminal_assignment row (single row at id = 1).
+  // 4 —the terminal_assignment row (single row at id = 1), and the shop details
+  // the receipt prints.
   const assignmentStmt = db.prepare(
-    `SELECT terminal_label, branch_name, branch_address, tenant_tax_registration_id
+    `SELECT terminal_label, tenant_id, branch_id, branch_name, branch_address,
+            tenant_tax_registration_id
        FROM terminal_assignment WHERE id = 1`,
   ) as PrepareGet<TerminalAssignmentRow>;
   const assignment = assignmentStmt.get();
-  if (
-    assignment === undefined ||
-    assignment.branch_name === null ||
-    assignment.branch_address === null ||
-    assignment.tenant_tax_registration_id === null
-  ) {
+  const header = assignment === undefined ? null : receiptHeader(db, assignment);
+  if (assignment === undefined || header === null) {
     return { kind: 'refused', reason: 'terminal_assignment_not_found' };
   }
 
@@ -346,10 +407,9 @@ export function buildFinalizeInput(deps: BuildFinalizeInputDeps): BuildFinalizeI
     total_change_due_minor,
     tender_lines_summary,
     settled_at,
-    tenant_tax_registration_id: assignment.tenant_tax_registration_id,
-    branch_name: assignment.branch_name,
-    branch_address: assignment.branch_address,
+    ...header,
     lines,
+    ...pricingContextOf(db, lines),
   };
 
   return { kind: 'ok', input };

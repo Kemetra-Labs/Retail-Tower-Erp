@@ -17,6 +17,35 @@ export interface SalesCopy {
   title: string;
   views: string;
   tDay: string;
+  tProducts: string;
+  fromDate: string;
+  toDate: string;
+  allStores: string;
+  asOf: string;
+  productsRule: string;
+  product: string;
+  notInCatalog: string;
+  unit: string;
+  qtySold: string;
+  qtyReturned: string;
+  qtyNet: string;
+  valueNet: string;
+  netSales: string;
+  otherAdjustments: string;
+  legacyRefunds: string;
+  payTitle: string;
+  payType: string;
+  payReceived: string;
+  payGivenBack: string;
+  payNet: string;
+  payCash: string;
+  payCard: string;
+  payVoucher: string;
+  payOnAccount: string;
+  payUnrecorded: string;
+  downloadFailed: string;
+  loadMoreFailed: string;
+  changedWhileLoading: string;
   tStores: string;
   tReceipts: string;
   tVouchers: string;
@@ -179,6 +208,36 @@ const ar: SalesCopy = {
   title: "المبيعات والنقدية",
   views: "طرق عرض المبيعات",
   tDay: "يومًا بيوم",
+  tProducts: "حسب الصنف",
+  fromDate: "من",
+  toDate: "إلى",
+  allStores: "كل المتاجر",
+  asOf: "حتى",
+  productsRule:
+    "المبيعات الملغاة لا تُحسب، والمرتجع يُخصم في يوم عمله. «يومًا بيوم» يعرض المبيعات المستلمة قبل خصم الإلغاءات والمرتجعات والمبالغ المردودة، لذلك قد يختلف رقمه.",
+  product: "الصنف",
+  notInCatalog: "غير موجود بالكتالوج",
+  unit: "الوحدة",
+  qtySold: "المباع",
+  qtyReturned: "المرتجع",
+  qtyNet: "الصافي",
+  valueNet: "صافي القيمة",
+  netSales: "صافي المبيعات",
+  otherAdjustments: "فرق بين إجمالي العمليات وبنود الأصناف",
+  legacyRefunds: "مبالغ مردودة بلا أصناف",
+  payTitle: "حسب طريقة الدفع",
+  payType: "طريقة الدفع",
+  payReceived: "المحصّل",
+  payGivenBack: "المردود",
+  payNet: "الصافي",
+  payCash: "نقدي",
+  payCard: "بطاقة",
+  payVoucher: "قسيمة",
+  payOnAccount: "على الحساب",
+  payUnrecorded: "غير مسجّل",
+  downloadFailed: "تعذّر تنزيل الملف. حاول مرة أخرى.",
+  loadMoreFailed: "تعذّر تحميل المزيد. حاول مرة أخرى.",
+  changedWhileLoading: "وصلت مبيعات جديدة أثناء التحميل. حدّث الصفحة للحصول على قائمة كاملة.",
   tStores: "حسب المتجر",
   tReceipts: "الإيصالات",
   tVouchers: "القسائم",
@@ -343,6 +402,36 @@ const en: SalesCopy = {
   title: "Sales & cash",
   views: "Sales views",
   tDay: "By day",
+  tProducts: "By product",
+  fromDate: "From",
+  toDate: "To",
+  allStores: "All stores",
+  asOf: "As of",
+  productsRule:
+    "Voided sales are not counted. A return comes off on the day it was made. By day shows sales received before voids, returns and refunds are taken off, so its figure can differ.",
+  product: "Product",
+  notInCatalog: "Not in catalog",
+  unit: "Unit",
+  qtySold: "Sold",
+  qtyReturned: "Returned",
+  qtyNet: "Net quantity",
+  valueNet: "Net value",
+  netSales: "Net sales",
+  otherAdjustments: "Difference between sale totals and product lines",
+  legacyRefunds: "Refunds with no products",
+  payTitle: "By payment type",
+  payType: "Payment type",
+  payReceived: "Received",
+  payGivenBack: "Given back",
+  payNet: "Net",
+  payCash: "Cash",
+  payCard: "Card",
+  payVoucher: "Voucher",
+  payOnAccount: "On account",
+  payUnrecorded: "Not recorded",
+  downloadFailed: "The file could not be downloaded. Try again.",
+  loadMoreFailed: "Could not load more. Try again.",
+  changedWhileLoading: "New sales arrived while loading. Refresh for a complete list.",
   tStores: "By store",
   tReceipts: "Receipts",
   tVouchers: "Vouchers",

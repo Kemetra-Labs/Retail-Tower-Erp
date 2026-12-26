@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — Console Catalog API
-  version: "1.4.0-draft"
+  version: "1.5.0-draft"
   description: >
     Jira RT-729 (CAT-R1 of the RT-281 decomposition, comment 12887 §1): the
     console view of the Backend-Core Tenant Catalog that
@@ -271,6 +271,33 @@ info:
     `catalog.brand.create` (the new name) and `catalog.brand.rename` (the
     old and new name); a product's brand change is part of
     `catalog.product.create` / `catalog.product.update` (`brandId`).
+
+
+    **Categories (RTV-165; `1.5.0-draft`, additive).** Three writes on the
+    categories `consoleListCatalogCategories` lists:
+
+      15. `consoleCreateCatalogCategory` — create a category (`Idempotency-Key`).
+      16. `consoleRenameCatalogCategory` — rename one (`expectedUpdatedAt`).
+      17. `consoleRetireCatalogCategory` — retire one (`expectedUpdatedAt`).
+
+    They are company-wide: `owner` / `tenant_admin` with access to EVERY store
+    of the tenant; anyone else is the non-disclosing 404. The write auth, order
+    of checks and `stale_write` rule are those above. A name is 1 to 200
+    characters with at least one that is not whitespace, stored as sent and
+    compared exactly, unique among the tenant's ACTIVE categories (409
+    `category_name_conflict`). A category of another tenant, an absent one and
+    a retired one are the non-disclosing 404.
+
+    A category is retired only when nothing live uses it: a product that is not
+    retired, a scheduled, active or paused offer, or the draft of an offer that
+    is not ended or archived, makes it 409 `category_in_use` and nothing is
+    written. A retired product keeps its category and `categoryName`. A retired
+    category's name is free again. A category is not in the POS read-down, so no
+    write logs a `catalog_change_log` row.
+
+    Audited per accepted write, in the write's transaction:
+    `catalog.category.create`, `catalog.category.rename`,
+    `catalog.category.retire`.
 
 
     **Tax category (RTV-123; `1.4.0-draft`, additive).** Every write stores a
@@ -562,6 +589,144 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+    post:
+      summary: Create a catalog category (RTV-165).
+      operationId: consoleCreateCatalogCategory
+      x-idempotency: required
+      x-audit-action: catalog.category.create
+      tags: [console-catalog]
+      description: >
+        Creates one active category in the session's tenant. Roles `owner` /
+        `tenant_admin` with access to every store. A `name` an active category
+        of the tenant already holds is 409 `category_name_conflict`. An
+        identical retry with the same `Idempotency-Key` replays the stored `201`
+        with `Idempotent-Replayed: true` and creates nothing.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCatalogCategoryRequest"
+      responses:
+        "201":
+          description: Created. The body is the new category.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleCatalogCategory"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "409":
+          $ref: "#/components/responses/CategoryCreateConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/catalog/categories/{categoryId}:
+    patch:
+      summary: Rename a catalog category (RTV-165).
+      operationId: consoleRenameCatalogCategory
+      x-audit-action: catalog.category.rename
+      tags: [console-catalog]
+      description: >
+        Renames one active category. Roles `owner` / `tenant_admin` with access
+        to every store. An `expectedUpdatedAt` that is not the category's
+        current `updatedAt` is 409 `stale_write`; a `name` another active
+        category holds is 409 `category_name_conflict`. Every accepted rename
+        gives a strictly later `updatedAt`. Its products and offers keep it.
+      parameters:
+        - $ref: "#/components/parameters/CategoryIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameCatalogCategoryRequest"
+      responses:
+        "200":
+          description: Renamed. The body is the category after the change.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleCatalogCategory"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "409":
+          $ref: "#/components/responses/CategoryRenameConflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/catalog/categories/{categoryId}/retire:
+    post:
+      summary: Retire a catalog category (RTV-165).
+      operationId: consoleRetireCatalogCategory
+      x-audit-action: catalog.category.retire
+      tags: [console-catalog]
+      description: >
+        Retires one active category that nothing live uses, else 409
+        `category_in_use`. Roles `owner` / `tenant_admin` with access to every
+        store. It leaves `consoleListCatalogCategories` and takes no new
+        product; a second retire is the 404.
+      parameters:
+        - $ref: "#/components/parameters/CategoryIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetireCategoryRequest"
+      responses:
+        "200":
+          description: Retired. The body is the category as retired.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsoleCatalogCategory"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/CategoryNotFound"
+        "409":
+          $ref: "#/components/responses/CategoryRetireConflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1196,6 +1361,17 @@ components:
         The brand id (`tenant_product_brands.id`). Case insensitive. A value
         that is not a UUID is 400 `validation_error` and never reaches the
         database.
+    CategoryIdPath:
+      name: categoryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        The category id (`tenant_product_categories.id`). Case insensitive. A
+        value that is not a UUID is 400 `validation_error` and never reaches
+        the database.
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1666,6 +1842,45 @@ components:
         whitespace, and no NUL. Stored as sent (no trimming) and compared
         exactly.
 
+    CategoryName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '^[^\u0000]*[^\s\u0000][^\u0000]*$'
+      description: >
+        RTV-165. 1 to 200 characters with at least one that is not
+        whitespace, and no NUL. Stored as sent (no trimming) and compared
+        exactly.
+
+    CreateCatalogCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: RTV-165. A new active category.
+      properties:
+        name:
+          $ref: "#/components/schemas/CategoryName"
+
+    RenameCatalogCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, name]
+      description: RTV-165. The category's new name and the `updatedAt` last read.
+      properties:
+        expectedUpdatedAt:
+          $ref: "#/components/schemas/ExpectedUpdatedAt"
+        name:
+          $ref: "#/components/schemas/CategoryName"
+
+    RetireCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt]
+      description: RTV-165. The category's `updatedAt` last read.
+      properties:
+        expectedUpdatedAt:
+          $ref: "#/components/schemas/ExpectedUpdatedAt"
+
     CreateCatalogBrandRequest:
       type: object
       additionalProperties: false
@@ -2029,6 +2244,45 @@ components:
         the brand's current `updatedAt`; reload and retry);
         `brand_name_conflict` (another active brand of the tenant has this
         name; the body never names it). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CategoryNotFound:
+      description: >
+        not_found (404), non-disclosing: identical for a role outside the
+        write's list, a caller without access to every store and, on the rename
+        and the retire, a category of another tenant, an absent category and a
+        retired one. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CategoryCreateConflict:
+      description: >
+        409, `error.code` one of: `idempotency_key_conflict` (the same
+        `Idempotency-Key` was used with a different body);
+        `category_name_conflict` (an active category of the tenant already has
+        this name; the body never names it). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CategoryRenameConflict:
+      description: >
+        409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the
+        category's current `updatedAt`); `category_name_conflict` (another
+        active category of the tenant has this name). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CategoryRetireConflict:
+      description: >
+        409, `error.code` one of: `stale_write` (`expectedUpdatedAt` is not the
+        category's current `updatedAt`); `category_in_use` (a product that is
+        not retired, or a live offer or offer draft, still names it). Nothing is
+        written.
       content:
         application/json:
           schema:

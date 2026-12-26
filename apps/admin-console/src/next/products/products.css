@@ -544,3 +544,138 @@
 [data-ui="vnext"] .d-today-body > .d-sales-ask:empty {
   display: none;
 }
+
+/* RTV-160 shelf labels. A label is dark on white in every theme (`--d-scan-*`), for scanners. */
+[data-ui="vnext"] .d-label-pad {
+  padding: var(--d-3);
+}
+[data-ui="vnext"] .d-label-chosen {
+  margin: 0;
+  padding: 0 var(--d-3);
+  list-style: none;
+}
+[data-ui="vnext"] .d-label-chosen > li {
+  display: grid;
+  grid-template-columns: 1fr 6rem auto;
+  align-items: center;
+  gap: var(--d-3);
+  padding-block: var(--d-2);
+}
+[data-ui="vnext"] .d-label-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+  padding: var(--d-3);
+}
+[data-ui="vnext"] .d-label-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--d-3);
+  max-block-size: 70vh;
+  overflow: auto;
+  padding-block: var(--d-3);
+}
+/* Paper sizes are physical. Cells run left to right in both languages, as the sheet does. */
+.d-label-page {
+  display: grid;
+  flex: none;
+  direction: ltr;
+  align-content: start;
+  background: var(--d-scan-field);
+  color: var(--d-scan-bar);
+}
+.d-label-page--a4 {
+  grid-template-columns: repeat(3, 70mm);
+  grid-auto-rows: 37mm;
+  inline-size: 210mm;
+}
+.d-label-page--roll {
+  grid-template-columns: 50mm;
+  grid-auto-rows: 30mm;
+  inline-size: 50mm;
+}
+.d-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5mm;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 2mm;
+  text-align: center;
+  line-height: 1.2;
+}
+.d-label-screen .d-label {
+  outline: 1px dashed var(--d-scan-bar);
+  outline-offset: -1px;
+}
+.d-label-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  inline-size: 100%;
+  font-size: 9pt;
+}
+.d-label-price {
+  font-size: 15pt;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.d-label-bars {
+  flex: none;
+  inline-size: 100%;
+  block-size: 9mm;
+  fill: var(--d-scan-bar);
+}
+.d-label-code {
+  font-family: ui-monospace, monospace;
+  font-size: 7pt;
+}
+.d-label-page--roll .d-label-bars {
+  block-size: 8mm;
+}
+.d-label-print {
+  display: none;
+}
+@page d-label-a4 {
+  size: A4;
+  margin: 0;
+}
+@page d-label-roll {
+  size: 50mm 30mm;
+  margin: 0;
+}
+@media print {
+  body:has(> .d-label-print) > :not(.d-label-print) {
+    display: none !important;
+  }
+  /* A light page under the labels in every theme, so the dark canvas is never printed. */
+  html:root:has(body > .d-label-print),
+  html:root body:has(> .d-label-print) {
+    color-scheme: light;
+    margin: 0;
+    background: none;
+  }
+  /* The shell's page colour and full height would fill the unused labels of a sheet with ink. */
+  [data-ui="vnext"].d-label-print {
+    display: block;
+    min-block-size: 0;
+    background: none;
+    print-color-adjust: exact;
+  }
+  .d-label-print .d-label-page {
+    break-after: page;
+  }
+  .d-label-print .d-label-page:last-child {
+    break-after: auto;
+  }
+  .d-label-print .d-label-page--a4 {
+    page: d-label-a4;
+  }
+  .d-label-print .d-label-page--roll {
+    page: d-label-roll;
+  }
+}

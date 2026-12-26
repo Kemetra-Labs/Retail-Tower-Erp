@@ -219,6 +219,10 @@
       "family": "Enterprise Management",
       "capability": "Tenants and stores"
     },
+    "store-receipt-details": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
     "stores": {
       "family": "Enterprise Management",
       "capability": "Tenants and stores"
@@ -340,6 +344,7 @@
         "books_cutover_parts",
         "books_start_dates",
         "tenant_drawer_cash_settings",
+        "tenant_write_off_posting_settings",
         "erp_stock_import_findings",
         "erp_stock_import_pages",
         "erp_stock_import_row_resolutions",
@@ -410,6 +415,7 @@
         "transfer_posting_lines",
         "transfer_postings",
         "transfer_short_close_requests",
+        "write_off_postings",
         "write_off_records",
         "write_off_request_lines",
         "write_off_request_overlaps",
@@ -536,9 +542,11 @@
         "sale_approval_uses",
         "sale_credit_reversal_tenders",
         "sale_credit_reversals",
+        "sale_line_pricing_capture",
         "sale_line_pricing_provenance",
         "sale_line_promotions",
         "sale_lines",
+        "sale_pricing_context",
         "sale_quarantine_items",
         "sale_refunds",
         "sale_reprints",
@@ -568,6 +576,11 @@
       "tables": [
         "pending_signups",
         "user_consents"
+      ]
+    },
+    "store-receipt-details": {
+      "tables": [
+        "store_receipt_detail_revisions"
       ]
     },
     "stores": {

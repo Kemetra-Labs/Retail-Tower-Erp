@@ -113,10 +113,10 @@ test.describe("VNext Products: brands (owner)", () => {
       "page",
     );
     await expect(page.getByRole("link", { name: "Nile Valley" })).toBeVisible();
-    await expect(page.getByText(c.bShown(2, 2))).toBeVisible();
+    await expect(page.getByText(c.brandWords.shown(2, 2))).toBeVisible();
     await page.getByRole("searchbox").fill("delta");
     await expect(page.getByRole("link", { name: "Nile Valley" })).toHaveCount(0);
-    await expect(page.getByText(c.bShown(1, 2))).toBeVisible();
+    await expect(page.getByText(c.brandWords.shown(1, 2))).toBeVisible();
     // The search is local: still one read.
     expect(calls.filter((x) => x.method === "GET")).toHaveLength(1);
     await page.getByRole("link", { name: "Delta Farms" }).click();
@@ -139,7 +139,7 @@ test.describe("VNext Products: brands (owner)", () => {
     await page.getByRole("dialog").getByRole("textbox").fill("  Sinai Gold ");
     await page.locator(".d-prod-drawer__f .d-btn--primary").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText(c.bCreated).first()).toBeAttached();
+    await expect(page.getByText(c.brandWords.created).first()).toBeAttached();
     await expect(page.getByRole("link", { name: "Sinai Gold" })).toBeVisible();
     expect(writes(calls)).toHaveLength(1);
     expect(JSON.parse(writes(calls)[0]?.body ?? "{}")).toEqual({ name: "Sinai Gold" });
@@ -159,7 +159,7 @@ test.describe("VNext Products: brands (owner)", () => {
     await field.fill("Delta Fresh");
     await page.locator(".d-prod-drawer__f .d-btn--primary").click();
     await expect(
-      page.getByRole("dialog").getByText(c.bCurrentName("Delta Farms Co")),
+      page.getByRole("dialog").getByText(c.brandWords.currentName("Delta Farms Co")),
     ).toBeVisible();
     await expect(field).toHaveValue("Delta Fresh");
     await page.locator(".d-prod-drawer__f .d-btn--primary").click();

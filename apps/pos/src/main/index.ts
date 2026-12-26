@@ -59,19 +59,21 @@ import { createWindowFactory } from './app/bootstrap-window.js';
 import { createDatabaseHolder } from './app/bootstrap-db.js';
 import { resolveApiBaseUrl, resolveAuthExchanger, resolveMigrationsDir } from './bootstrap/env.js';
 import { assessRuntimeConfig, initBakedLaneConfig } from './config/lane-config.js';
-import { registerBranding } from './bootstrap/branding.js';
+import { registerStoreReadDowns } from './bootstrap/store-read-downs.js';
 import { registerDeviceHeartbeat } from './bootstrap/device-heartbeat.js';
 import { registerDeviceTokenRotation } from './bootstrap/device-token-rotation.js';
 import { registerCatalogue } from './bootstrap/catalogue.js';
 import { registerCart, registerPayments } from './bootstrap/payments-cart.js';
 import { registerReturns, returnResolveApprovalResolvers } from './bootstrap/returns.js';
 import { registerSaleVoid } from './bootstrap/sale-void.js';
+import { registerUnsentSalesCopy } from './bootstrap/unsent-sales-copy.js';
 import { startFinalizeListener } from './bootstrap/finalize.js';
 import { recordCaptureCutoverAtBoot } from './bootstrap/capture-cutover.js';
 import { startSaleSyncEngine } from './bootstrap/sale-sync.js';
 import { registerSalesBridges } from './bootstrap/sales-bridges.js';
 import { registerShift } from './bootstrap/shift.js';
 import { registerReceiptPrinter } from './bootstrap/receipt-printer.js';
+import { registerSupportFile, saveStartupSupportFile } from './bootstrap/support-file.js';
 import { registerSessionLock } from './bootstrap/session-lock.js';
 import { registerCashierAdmissionKeeper } from './bootstrap/cashier-admission-keeper.js';
 import { registerUpdater, startUpdater } from './bootstrap/updater.js';
@@ -276,15 +278,12 @@ let updateServiceHandle: UpdateService | null = null;
  * handle that is about to close.
  */
 let pairedWorkers: PairedWorkers | undefined;
+const saveSupportFile = (failure: string) => saveStartupSupportFile({ app, dialog }, failure);
 
 singleInstanceReady
   ?.then(async () => {
-    // T062 — initialize loggers FIRST inside whenReady, before any
-    // other subsystem. `app.getPath('logs')` is only available after
-    // `whenReady` fires, so this is the earliest possible site.
-    // Two pino instances: one tagged `process: 'main'` writes to
-    // main-YYYYMMDD.log; one tagged `process: 'renderer'` writes to
-    // renderer-YYYYMMDD.log (records arrive via the app:log IPC).
+    // T062 — loggers FIRST inside whenReady (`getPath('logs')` needs it): main-YYYYMMDD.log
+    // and renderer-YYYYMMDD.log (records arrive via the app:log IPC).
     const logsDir = app.getPath('logs');
     const appVersion = app.getVersion();
     const mainLogger = await createLogger({
@@ -381,16 +380,16 @@ singleInstanceReady
     if (!migrated.ok) {
       // Schema ahead, or (RT-1324) a failed migration or full disk.
       closeDbHandle();
-      showRefusalAndExit(migrated.refusal, { app, dialog });
+      showRefusalAndExit(migrated.refusal, { app, dialog, saveSupportFile });
       return;
     }
     mainLogger.info({ count: files.length }, 'db:migrations-applied');
     // RT-1379: the capture instant, recorded once before any worker starts (paired or not).
     recordCaptureCutoverAtBoot({ db, env: process.env, mainLogger });
+    registerUnsentSalesCopy({ db, app, workerRegistry, mainLogger });
 
-    // 009 T049b — dev-only catalogue fixture seed. Fail-closed: no-op in the shipped app (the env
-    // var is never consulted there; RT-165) and unless POS_PULSE_DEV_SEED_CATALOGUE is truthy. Lets
-    // the live T049a surface + S5 review tasks exercise real rows. Meant to run alongside the
+    // 009 T049b — dev-only catalogue fixture seed. Fail-closed: no-op in the shipped app (RT-165)
+    // and unless POS_PULSE_DEV_SEED_CATALOGUE is truthy. Meant to run alongside the
     // POS_PULSE_DEV_SKIP_* flags (same dev-tenant).
     applyDevSeedCatalogueIfRequested({
       isPackaged: shippedApp,
@@ -400,8 +399,7 @@ singleInstanceReady
     });
 
     // T048 wire-in: construct the SecretStore on the same long-lived handle to validate factory
-    // wiring (production refusal will throw into .catch below per R8). 002 US1 retains the
-    // reference because the pairing store now consumes it.
+    // wiring (production refusal throws into .catch per R8). The pairing store consumes it.
     const secretStore = runStartupStage('secret_store', () =>
       createSecretStore({ handle: db, safeStorage, isPackaged: shippedApp }),
     );
@@ -668,10 +666,8 @@ singleInstanceReady
       },
       logger: mainLogger,
     });
-    // RT-601 (S6-1a) — the passive feeder: every Backend-Core fetch below is built on
-    // `backendFetch`, which only OBSERVES the outcome (status or fault), untouched.
-    // RT-602 (S6-1b) — the active feeder: a credential-free liveness GET while the passive
-    // one is idle, on the UNOBSERVED fetch; resume → checking, `net.isOnline()` drop → offline.
+    // RT-601 — passive feeder: `backendFetch` below only OBSERVES each outcome, untouched. RT-602 —
+    // active feeder: a credential-free liveness GET while idle, on the UNOBSERVED fetch.
     const terminalStatus = composeTerminalStatus({
       logger: mainLogger,
       probe: {
@@ -1220,15 +1216,14 @@ singleInstanceReady
       operatorEnvelopeHolder, // RT-1490: the unknown-item capture's credential
     };
     const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
-    registerBranding(deviceReadDownDeps);
+    registerStoreReadDowns(deviceReadDownDeps);
     const heartbeatRef = registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312
 
     // RT-1219 — `payments.*` / `tender.*` IPC, manager recovery and the deferred voucher-reversal
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
     registerPayments({ ...paymentsCartDeps, workerRegistry }, paymentsCore);
 
-    // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted so the return payout reuses the
-    // same instances) and the RT-886 `printer.*` IPC (RT-1219, see `bootstrap/receipt-printer.ts`).
+    // ── Shared receipt printer + drawer ports (RT-15 S4) and `printer.*` IPC (RT-886, RT-1219).
     const { printPipeline, chosenPrinterName, drawerKickTransport } = registerReceiptPrinter({
       guardedIpcMain,
       db,
@@ -1239,6 +1234,14 @@ singleInstanceReady
       operatorSessionManager,
       pairingStore,
       auditEmitter,
+    });
+    // RTV-168 — the manager's «Save support file» (diagnostics page).
+    registerSupportFile({
+      ...deviceReadDownDeps,
+      app,
+      dialog,
+      chosenPrinterName,
+      connectionMonitor: terminalStatus.monitor,
     });
 
     // ── 008-sale-finalization-and-receipts Slice 1c.3 (T094c) ──────────────
@@ -1361,6 +1364,8 @@ singleInstanceReady
     // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
       ...deviceReadDownDeps,
+      drawerKickTransport,
+      printPipeline,
       safeStorage,
       managerPins,
       updateService,
@@ -1369,8 +1374,7 @@ singleInstanceReady
       heartbeatRef,
     });
 
-    // RT-772: after the last IPC registration, so a download that completes at once
-    // already sees the real shift, cart, payment, return and print state.
+    // RT-772: after the last IPC registration, so an immediate download sees the real state.
     startUpdater({ updateService });
 
     createWindow();
@@ -1383,15 +1387,12 @@ singleInstanceReady
     // R3 + R4: any failure here (logger init, DB open, SecretStore production
     // refusal) halts launch. RT-1324: with a dialog naming the failure class and
     // the backups folder, then exit 1 (app/startup-failure.ts).
-    refuseFatalStartup(err, { app, dialog, closeDb: closeDbHandle });
+    refuseFatalStartup(err, { app, dialog, closeDb: closeDbHandle, saveSupportFile });
   });
 
 function closeDbHandle(): void {
-  // 008 (T094c) / 021 S1 — stop the AD-2 finalize worker, 010 read-down driver,
-  // and 011 sale-sync interval BEFORE closing the DB so a mid-flight background
-  // tick cannot run against a closed handle. Stop ordering, failure isolation,
-  // and idempotency are owned by the worker registry; this function preserves
-  // the sequencing (drain, then close).
+  // 008 (T094c) / 021 S1 — stop every background worker BEFORE closing the DB (drain, then
+  // close); the worker registry owns ordering, failure isolation and idempotency.
   pairedWorkers?.close();
   updateServiceHandle?.stop();
   workerRegistry.stopAll();
@@ -1405,8 +1406,7 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Defensive cleanup on quit for the macOS path (no-op on Windows but
-// keeps invariants symmetric: handle never outlives the app process).
+// Defensive cleanup on quit (macOS path; the handle never outlives the process).
 app.on('quit', () => {
   closeDbHandle();
 });

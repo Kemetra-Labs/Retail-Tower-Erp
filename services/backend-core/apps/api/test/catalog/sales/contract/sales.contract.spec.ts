@@ -132,16 +132,15 @@ const APPROVED_TENDER_FIELDS = [
  * Capture fields the contract declares before the server accepts them.
  * RT-539 added the RT-537 `receipt` to the capture DTO; RT-418 added the
  * RT-417 `responsibilities`; RT-451 S3 added the RT-450 Inventory Safety
- * Revision pair. RTV-20 B1 declares `pricingContext`; the RTV-20 B5 runtime
- * adds it to the DTO and removes it here.
+ * Revision pair; RTV-20 B5 added the B1 `pricingContext`. Nothing is ahead now.
  */
-const CONTRACT_AHEAD_OF_CAPTURE_DTO: readonly string[] = ["pricingContext"];
+const CONTRACT_AHEAD_OF_CAPTURE_DTO: readonly string[] = [];
 
 /**
  * `CaptureSaleLine` fields the contract declares before the line DTO accepts them (RT-451 S3 added `tracking`;
- * RT-1337 added the automatic offer `promotion`). RTV-20 B1 declares `pricingCapture`, until the B5 runtime.
+ * RT-1337 added the automatic offer `promotion`; RTV-20 B5 added `pricingCapture`). Nothing is ahead now.
  */
-const CONTRACT_AHEAD_OF_CAPTURE_LINE_DTO: readonly string[] = ["pricingCapture"];
+const CONTRACT_AHEAD_OF_CAPTURE_LINE_DTO: readonly string[] = [];
 
 /** A property's `maxLength` in a schema; NaN when the schema does not bound it. */
 function maxLengthOf(schemaObject: { properties?: Record<string, unknown> } | undefined, prop: string): number {
@@ -1083,7 +1082,7 @@ describe("pos-sales/sales.yaml — RT-225 admissionCheckAt", () => {
 
   it("DTO/contract parity: the capture DTO accepts exactly the contract's properties and requires the same ones", () => {
     // RT-537 declared `receipt` ahead of the DTO and RT-539 added it (the
-    // RT-537 block below pins its shape). `pricingContext` is ahead (RTV-20).
+    // RT-537 block below pins its shape).
     const contractKeys = Object.keys(captureRequest()?.properties ?? {})
       .filter((key) => !CONTRACT_AHEAD_OF_CAPTURE_DTO.includes(key))
       .sort();

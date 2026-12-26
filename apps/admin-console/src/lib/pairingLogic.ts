@@ -17,6 +17,21 @@ export interface IssueDraft {
   branchName: string;
   branchAddress: string;
   taxRegistrationId: string;
+  /** RTV-166: what the form filled from a store's saved details, kept with the draft. Never sent. */
+  prefilled?: ReceiptPrefill;
+}
+
+export type ReceiptField = "branchName" | "branchAddress" | "taxRegistrationId";
+
+export type ReceiptPrefill = Partial<Record<ReceiptField, string>> & { storeId: string };
+
+/**
+ * The person changed this field: it differs from what the form filled from the store's saved details, or,
+ * where the form filled nothing, from where the form started. Clearing a filled field is a change.
+ */
+export function isEdited(draft: IssueDraft, start: IssueDraft, field: keyof IssueDraft): boolean {
+  const filled = draft.prefilled as Partial<Record<string, string>> | undefined;
+  return draft[field] !== ((field === "storeId" ? undefined : filled?.[field]) ?? start[field]);
 }
 
 export const EMPTY_ISSUE_DRAFT: IssueDraft = {
@@ -32,7 +47,9 @@ export interface FieldProblem {
   params?: { max: number };
 }
 
-export type IssueProblems = Partial<Record<keyof IssueDraft, FieldProblem>>;
+type IssueField = Exclude<keyof IssueDraft, "prefilled">;
+
+export type IssueProblems = Partial<Record<IssueField, FieldProblem>>;
 
 const LIMITS = {
   terminalLabel: 64,
@@ -48,9 +65,7 @@ function textProblem(value: string, max: number, required: boolean): FieldProble
 }
 
 /** The checks per field; a field with no entry has nothing to check. */
-const CHECKS: Readonly<
-  Partial<Record<keyof IssueDraft, (value: string) => FieldProblem | undefined>>
-> = {
+const CHECKS: Readonly<Partial<Record<IssueField, (value: string) => FieldProblem | undefined>>> = {
   storeId: (v) => (v === "" ? { key: "devices.text.required" } : undefined),
   branchName: (v) => textProblem(v, LIMITS.branchName, true),
   branchAddress: (v) => textProblem(v, LIMITS.branchAddress, true),
@@ -61,8 +76,8 @@ const CHECKS: Readonly<
 export function validateIssueDraft(draft: IssueDraft): IssueProblems {
   const problems: IssueProblems = {};
   for (const [field, check] of Object.entries(CHECKS)) {
-    const problem = check(draft[field as keyof IssueDraft]);
-    if (problem) problems[field as keyof IssueDraft] = problem;
+    const problem = check(draft[field as IssueField]);
+    if (problem) problems[field as IssueField] = problem;
   }
   return problems;
 }

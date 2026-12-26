@@ -17,6 +17,7 @@
 import { z } from "zod";
 
 import { UnitMapSchema } from "../../unit-map.dto";
+import { boundedArray } from "../../../common/bounded-array";
 
 /** Rows a report may carry at most (the contract's `maxRows` ceiling). */
 const STOCK_IMPORT_MAX_ROWS = 100;
@@ -81,7 +82,7 @@ const RefusalSchema = z.object({ reason: z.literal("unknown_warehouse") }).stric
 
 export const StockImportReportSchema = z
   .object({
-    rows: z.array(RowSchema).max(STOCK_IMPORT_MAX_ROWS),
+    rows: boundedArray(STOCK_IMPORT_MAX_ROWS, z.array(RowSchema).max(STOCK_IMPORT_MAX_ROWS)),
     readThrough: ReadThroughSchema.nullable(),
     exhausted: z.boolean(),
     readAt: DateTimeSchema,

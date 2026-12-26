@@ -34,7 +34,7 @@ export const dayClose: MessagesOf<typeof ar> = {
   "dayClose.proves.refused":
     "No sale is quarantined in the store and no sale of this day needs repair.",
   "dayClose.proves.shifts":
-    "No shift the server knows of is still open, and no close on this day was made without a count.",
+    "No shift the server knows of is still open, no close on this day was made without a count, and each till in use has a counted close.",
   "dayClose.proves.cash":
     "No counted close on this day is short or over by {amount} or more, and none has void cash to check.",
 
@@ -51,6 +51,8 @@ export const dayClose: MessagesOf<typeof ar> = {
   "dayClose.reason.revokedSilent":
     "Till “{till}” was removed and had not reported since the day ended.",
   "dayClose.reason.tillsUnheard": "A till that has not reported may still hold a shift close.",
+  "dayClose.reason.tillNotCounted":
+    "Till “{till}” has no counted close on this day. It may not have been used, or its shift count may be off.",
   "dayClose.reason.tillsNotConfirmed":
     "Not confirmed for each till: the store has {count} tills and a shift close does not say which one it came from.",
   "dayClose.reason.laterClose":

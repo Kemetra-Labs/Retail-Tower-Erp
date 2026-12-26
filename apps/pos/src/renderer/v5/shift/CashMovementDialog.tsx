@@ -22,6 +22,12 @@ import {
 } from './ShiftParts';
 import '../sale/live-sale.css';
 
+/** A recorded movement, as its slip and drawer notice need it. */
+export interface RecordedMovement {
+  readonly movementId: string;
+  readonly drawerFault: boolean;
+}
+
 export type MovementKind = 'payIn' | 'payOut';
 
 interface Props {
@@ -30,7 +36,7 @@ interface Props {
   /** The open shift's currency (RT-278 S1: the pay-in pre-check's cap). */
   readonly currencyCode: string;
   readonly onDismiss: () => void;
-  readonly onRecorded: () => void;
+  readonly onRecorded: (recorded: RecordedMovement) => void;
 }
 
 /** The request for what was typed: the amount ≥ 1 minor unit, a trimmed note or none. */
@@ -89,7 +95,11 @@ export function CashMovementDialog(props: Props): JSX.Element {
       const answer = await callShift(() =>
         kind === 'payIn' ? bridge.payIn(request) : bridge.payOut(request),
       );
-      if (answer.kind === 'recorded') props.onRecorded();
+      if (answer.kind === 'recorded')
+        props.onRecorded({
+          movementId: answer.movementId,
+          drawerFault: answer.drawerFault === true,
+        });
       else if (answer.reason === 'amount_out_of_range') rejectAmount(refusalEntry(answer.reason));
       else setError(refusalEntry(answer.reason));
     });

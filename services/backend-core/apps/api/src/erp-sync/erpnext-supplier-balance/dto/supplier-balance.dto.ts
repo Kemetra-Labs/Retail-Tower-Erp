@@ -7,6 +7,7 @@
 import { z } from "zod";
 
 import { ObservedInstant } from "../../connector-feed";
+import { boundedArray } from "../../../common/bounded-array";
 
 const MAX_ROWS = 10_000;
 
@@ -30,7 +31,7 @@ const CalendarDay = z.string().date();
 const Books = z
   .object({
     history: z.enum(["none", "present"]),
-    fiscalYears: z.array(z.object({ startDate: CalendarDay, endDate: CalendarDay }).strict()).max(100),
+    fiscalYears: boundedArray(100, z.array(z.object({ startDate: CalendarDay, endDate: CalendarDay }).strict()).max(100)),
     /** RTV-92: an older Connector leaves both out. */
     immutableLedger: z.boolean().optional(),
     emptyBooksCheck: z.boolean().optional(),
@@ -43,7 +44,7 @@ const OPENING_KEY = /^(opening_stock:UUID|opening_ledger:UUID#(receivable:UUID|p
   "UUID",
   "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
 );
-const OpeningDocuments = z
+const OpeningDocuments = boundedArray(MAX_OPENING_DOCUMENTS, z
   .array(
     z
       .object({
@@ -54,16 +55,16 @@ const OpeningDocuments = z
       })
       .strict(),
   )
-  .max(MAX_OPENING_DOCUMENTS);
+  .max(MAX_OPENING_DOCUMENTS));
 
 const CompletedReport = z
   .object({
     outcome: z.literal("completed"),
     currencyCode: CurrencyCode,
     readAt: ObservedInstant,
-    openDocuments: z.array(z.object({ ...documentShape, outstandingAmount: NonZeroAmount }).strict()).max(MAX_ROWS),
-    cancelledDocuments: z.array(z.object(documentShape).strict()).max(MAX_ROWS),
-    suppliers: z.array(z.object({ supplierRef: z.string().uuid(), ledgerBalance: NonZeroAmount }).strict()).max(MAX_ROWS),
+    openDocuments: boundedArray(MAX_ROWS, z.array(z.object({ ...documentShape, outstandingAmount: NonZeroAmount }).strict()).max(MAX_ROWS)),
+    cancelledDocuments: boundedArray(MAX_ROWS, z.array(z.object(documentShape).strict()).max(MAX_ROWS)),
+    suppliers: boundedArray(MAX_ROWS, z.array(z.object({ supplierRef: z.string().uuid(), ledgerBalance: NonZeroAmount }).strict()).max(MAX_ROWS)),
     books: Books.optional(),
     openingDocuments: OpeningDocuments.optional(),
   })

@@ -57,3 +57,19 @@ export async function activeDeviceIds(client: Pick<PoolClient, "query">, tenantI
   );
   return r.rows.map((x) => x.id);
 }
+
+/** RTV-20: the store's tills that can still work (not retired, not revoked), for Pricing Health. */
+export async function storeTills(
+  client: Pick<PoolClient, "query">,
+  tenantId: string,
+  storeId: string,
+): Promise<Array<{ id: string; label: string | null }>> {
+  const r = await client.query<{ id: string; label: string | null }>(
+    `SELECT id::text AS id, label
+       FROM devices
+      WHERE tenant_id = $1::uuid AND store_id = $2::uuid AND retired_at IS NULL AND revoked_at IS NULL
+      ORDER BY created_at, id`,
+    [tenantId, storeId],
+  );
+  return r.rows;
+}

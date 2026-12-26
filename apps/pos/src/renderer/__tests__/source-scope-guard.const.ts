@@ -1113,3 +1113,24 @@ export function isRtv101VoidCashRepinExemptFile(branch: string, file: string): b
     (RTV_101_VOID_CASH_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RTV-166 (store receipt details): the repin of the POS contract PIN that adds
+ * `store-receipt-details.openapi.yaml` regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: the owner allowed this once, on 2026-12-26 ("Allow once"). Exactly ONE file on exactly
+ * ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rtv166-repin.test.ts`.
+ */
+export const RTV_166_RECEIPT_DETAILS_REPIN_BRANCH = 'claude/project-thread-9ez7e3' as const;
+export const RTV_166_RECEIPT_DETAILS_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RTV-166 repin exemption allows on `branch`. */
+export function isRtv166ReceiptDetailsRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RTV_166_RECEIPT_DETAILS_REPIN_BRANCH &&
+    (RTV_166_RECEIPT_DETAILS_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}

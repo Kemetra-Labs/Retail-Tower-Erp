@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/shift-cashup/types';
 import { useAbandonedCount } from './abandoned-count';
 import { ManagerApprovalDialog } from './ManagerApprovalDialog';
+import { CountDrawer } from './ShiftPaper';
 import { callShift, useSingleFlight } from './shift-bridge';
 import { SHIFT_COPY, shiftRefusalMessage } from './shift-copy';
 import { parseShiftAmount } from './shift-format';
@@ -27,6 +28,7 @@ import { Icon } from '../../icons/Icon';
 
 /** A recorded close: its variance only when main returned one (an approved close). */
 export interface ShiftClosed {
+  readonly shiftId: string;
   readonly varianceMinor?: number;
   readonly currencyCode: string;
   /** RT-1498 S7: returns still unresolved on this terminal (a warning, never a refusal). */
@@ -39,6 +41,8 @@ interface Props {
   readonly bridge: ShiftCashupBridgeAPI;
   readonly currencyCode: string;
   readonly onClosed: (closed: ShiftClosed) => void;
+  /** RTV-154: this till has a cash drawer. */
+  readonly hasDrawer?: boolean;
 }
 
 type Closed = Extract<ShiftCloseResponse, { kind: 'closed' }>;
@@ -75,6 +79,7 @@ export function CloseShiftPanel(props: Props): JSX.Element {
     // Before the parent hears of it: the panel may go before the approval clears.
     abandoned.markCompleted();
     props.onClosed({
+      shiftId: answer.shiftId,
       currencyCode: props.currencyCode,
       ...(answer.varianceMinor === undefined ? {} : { varianceMinor: answer.varianceMinor }),
       ...(answer.unresolvedReturns === undefined
@@ -119,6 +124,7 @@ export function CloseShiftPanel(props: Props): JSX.Element {
   return (
     <ShiftCard heading={SHIFT_COPY.closeHeading} testId="shift-close-panel">
       <p className="v5-shift-hint">{SHIFT_COPY.blindHint}</p>
+      {props.hasDrawer === true && <CountDrawer bridge={props.bridge} />}
       <ShiftAmountField
         label={SHIFT_COPY.countLabel}
         value={count}
