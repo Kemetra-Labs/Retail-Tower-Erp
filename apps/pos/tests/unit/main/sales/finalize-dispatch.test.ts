@@ -45,6 +45,7 @@ const MIGRATIONS = [
   '0013_payment_attempts_partial_unique_started.sql',
   '0014_create_payment_tender_lines.sql',
   '0027_extend_terminal_assignment.sql',
+  '0080_pricing_projection.sql',
 ].map((f) => readFileSync(path.join(REPO_ROOT, 'migrations', f), 'utf8'));
 
 let SQL: SqlJsStatic;
@@ -428,5 +429,44 @@ describe('§A4 review — a cancelled cart is never finalized', () => {
     expect(result.kind).toBe('refused');
     if (result.kind !== 'refused') return;
     expect(result.reason).toBe('cart_envelope_not_found');
+  });
+});
+
+describe('buildFinalizeInput — the price list at finalize (RTV-20)', () => {
+  const priceFirstLine = (): void => {
+    db.run(
+      `UPDATE carts SET handoff_envelope_json =
+         json_set(handoff_envelope_json, '$.lines[0].pricing', json('{"pricingRevision":3}'))`,
+    );
+  };
+
+  it('keeps the offline setting and the last good check with a sale priced from the list', () => {
+    seedAll();
+    priceFirstLine();
+    db.run(
+      `INSERT INTO pricing_sync_state (id, tenant_id, branch_id, terminal_id, paired_at, offline_mode, last_check_ms)
+       VALUES (1, 'tenant-1', 'branch-1', 'terminal-1', 1716800000, 'deny_if_stale', 1779900000000)`,
+    );
+    const result = build();
+    expect(result.kind === 'ok' ? result.input.pricing_context : result).toEqual({
+      offlineMode: 'deny_if_stale',
+      lastCheckMs: 1779900000000,
+    });
+  });
+
+  it('uses the default setting when the till holds no sync state', () => {
+    seedAll();
+    priceFirstLine();
+    const result = build();
+    expect(result.kind === 'ok' ? result.input.pricing_context : result).toEqual({
+      offlineMode: 'allow_cached',
+      lastCheckMs: null,
+    });
+  });
+
+  it('keeps nothing for a sale with no line from the list', () => {
+    seedAll();
+    const result = build();
+    expect(result.kind === 'ok' && 'pricing_context' in result.input).toBe(false);
   });
 });

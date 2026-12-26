@@ -67,6 +67,8 @@
  *     `capture-cutover-install-over.test.ts`.
  */
 
+import type { PosSalesSales } from '../../shared/api-types.js';
+import type { SaleLinePricing, SalePricingContext } from '../../shared/sales/sale-line-pricing.js';
 import type { SaleRow } from '../sales/repositories/sales.repository.js';
 import {
   computeManualDiscount,
@@ -92,6 +94,8 @@ export interface CaptureSaleLine {
   discount?: CaptureSaleLineDiscount;
   /** RT-1339: the line's automatic-offer fact; absent when no offer applied. */
   promotion?: CaptureSaleLinePromotion;
+  /** RTV-20 B5: what priced the line from the price list; absent for a catalogue line. */
+  pricing?: SaleLinePricing;
 }
 
 /**
@@ -119,6 +123,10 @@ export interface CaptureSaleLineDiscount {
   authoritySource: SaleLineDiscountAuthoritySource;
   approverRole: 'manager' | 'admin';
 }
+
+/** The generated aggregate (`sales.yaml` `CaptureSalePricingContext`), sent as built here. */
+export type CaptureSalePricingContext =
+  PosSalesSales.components['schemas']['CaptureSalePricingContext'];
 
 /**
  * One way the sale was paid. `amountMinor` is NET of change. No card data/reference (D-A).
@@ -162,6 +170,8 @@ export interface CaptureSalePayload {
    * gate is open for the current pairing. Outside every payload hash on Backend-Core.
    */
   deviceSeq?: number;
+  /** RTV-20 B5: present only when a line carries `pricing`. */
+  pricingContext?: CaptureSalePricingContext;
 }
 
 /**
@@ -238,6 +248,78 @@ interface PersistedLineSnapshot {
   discount?: unknown;
   /** RT-1339: the frozen automatic-offer fact (`SaleLinePromotion`), when the line has one. */
   promotion?: unknown;
+  /** RTV-20 B5: the frozen `SaleLinePricing`, on a line priced from the price list. */
+  pricing?: unknown;
+}
+
+const SOURCE_SCOPES: ReadonlySet<unknown> = new Set(['book', 'zone', 'store']);
+const CLOCK_STATES: ReadonlySet<unknown> = new Set(['anchored', 'unverified', 'suspect']);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isInstant(ms: unknown): boolean {
+  return Number.isSafeInteger(ms) && !Number.isNaN(new Date(ms as number).getTime());
+}
+
+/**
+ * Whether the server would accept the line's pricing evidence. Evidence the contract would refuse is left
+ * out: it must never cost the sale a 400.
+ */
+function isSendablePricing(v: unknown): v is SaleLinePricing {
+  return isRecord(v) && isSendableProvenance(v) && isSendableCircumstances(v);
+}
+
+function isAtLeast(value: unknown, min: number): boolean {
+  return Number.isSafeInteger(value) && (value as number) >= min;
+}
+
+function isSendableProvenance(v: Record<string, unknown>): boolean {
+  const { sourceScope, priceEventId, priceKind, pricingRevision } = v;
+  return (
+    SOURCE_SCOPES.has(sourceScope) &&
+    priceKind === 'regular' &&
+    typeof priceEventId === 'string' &&
+    UUID_PATTERN.test(priceEventId) &&
+    isAtLeast(pricingRevision, 1)
+  );
+}
+
+function isSendableCircumstances(v: Record<string, unknown>): boolean {
+  return (
+    CLOCK_STATES.has(v['clockState']) &&
+    typeof v['stale'] === 'boolean' &&
+    isAtLeast(v['timeBasisEpoch'], 0) &&
+    (v['untrustedEpisode'] === null || isAtLeast(v['untrustedEpisode'], 1)) &&
+    isInstant(v['pricedAtMs']) &&
+    isInstant(v['pricedAtUpperMs'])
+  );
+}
+
+const CLOCK_RANK = { anchored: 0, unverified: 1, suspect: 2 } as const;
+
+/**
+ * RTV-20 B5 (spec 043 §9.1): the sale's aggregate of its lines and of what was frozen at finalize. From the
+ * immutable Sale row only, so every retry sends the same body.
+ */
+function derivePricingContext(
+  sale: SaleRow,
+  lines: readonly CaptureSaleLine[],
+): CaptureSalePricingContext | undefined {
+  const priced = lines.flatMap((l) => (l.pricing === undefined ? [] : [l.pricing]));
+  if (priced.length === 0 || typeof sale.pricing_context_json !== 'string') return undefined;
+  const frozen = JSON.parse(sale.pricing_context_json) as SalePricingContext;
+  return {
+    appliedRevision: Math.max(...priced.map((p) => p.pricingRevision)),
+    stale: priced.some((p) => p.stale),
+    clockState: priced.reduce(
+      (worst: SaleLinePricing['clockState'], p) =>
+        CLOCK_RANK[p.clockState] > CLOCK_RANK[worst] ? p.clockState : worst,
+      'anchored',
+    ),
+    offlineMode: frozen.offlineMode,
+    lastPricingCheckAt: isInstant(frozen.lastCheckMs)
+      ? new Date(frozen.lastCheckMs as number).toISOString()
+      : null,
+  };
 }
 
 const AUTHORITY_SOURCES: ReadonlySet<unknown> = new Set(['cashier_approval', 'manager_session']);
@@ -362,6 +444,7 @@ function captureLine(s: PersistedLineSnapshot, resolved: ResolvedDiscountRoles):
       s.line_subtotal_minor - (discount?.amountMinor ?? 0) - (promotion?.discountAmountMinor ?? 0),
     ...(discount === undefined ? {} : { discount }),
     ...(promotion === undefined ? {} : { promotion }),
+    ...(isSendablePricing(s.pricing) ? { pricing: s.pricing } : {}),
   };
 }
 
@@ -811,6 +894,7 @@ export function buildCapturePayload(
     : [];
   const admissionCheckAt = deriveAdmissionCheckAt(sale);
   const receipt = deriveReceipt(sale, options.receiptSince);
+  const pricingContext = derivePricingContext(sale, lines);
 
   return {
     externalId: deriveExternalId(sale),
@@ -825,5 +909,6 @@ export function buildCapturePayload(
     ...(tenders.length > 0 ? { tenders } : {}),
     ...(admissionCheckAt === null ? {} : { admissionCheckAt }),
     ...(receipt === undefined ? {} : { receipt }),
+    ...(pricingContext === undefined ? {} : { pricingContext }),
   };
 }
