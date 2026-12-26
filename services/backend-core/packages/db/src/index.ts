@@ -11,6 +11,7 @@
  * not become part of the package's public API.
  */
 export * from "./schema";
+export { LOCALE_V1 } from "./locale";
 export * from "./helpers/with-tenant";
 export { isTenantRestricted, readTenantAccessState } from "./helpers/tenant-access";
 export {
@@ -56,10 +57,14 @@ export {
   POSTING_FEED_LOCK_NAMESPACE,
 } from "./helpers/posting-feed-lock";
 export {
+  EXPIRED_HELD_LINES_SQL,
+  EXPIRED_HOLD_WAS_RELEASED_SQL,
   RESOLUTION_TRACKING_COLUMNS,
   resolutionTrackingJoin,
   resolutionTrackingSelect,
+  resolutionTrackingSelectReleasingExpired,
 } from "./helpers/posting-resolution-tracking";
+export { LOST_CREDIT_SALE_MESSAGE, recordLostCreditSale } from "./helpers/credit-reversal-message";
 export {
   AI_USAGE_RESERVATION_LOCK_NAMESPACE,
   listExpiredAiReservations,
@@ -160,7 +165,7 @@ export {
   type SwitchDifference,
 } from "./helpers/inventory-effects/pending-aware";
 export { hasUnsettledLateEvent, lateEventsSettledBy } from "./helpers/inventory-effects/late-events-settled";
-export { IS_SHIPMENT_LEG, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
+export { IS_POSTED_WRITE_OFF, IS_SHIPMENT_LEG, IS_WRITE_OFF_ALREADY_COUNTED, notInAnchor, SINCE_ANCHOR, visibleIn } from "./helpers/inventory-effects/settled-by-count";
 export {
   countLineRefusals,
   hasEarlierMovementOpen,

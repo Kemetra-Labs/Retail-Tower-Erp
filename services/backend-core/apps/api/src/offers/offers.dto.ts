@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { hasNoNul, maxCodePoints, wellFormedText } from "../common/text-validation";
 import { normaliseLocal, parseLocalDateTime } from "./offer-schedule";
+import { boundedArray } from "../common/bounded-array";
 
 export const OFFER_PAGE_SIZE_DEFAULT = 50;
 const OFFER_PAGE_SIZE_MAX = 100;
@@ -21,9 +22,9 @@ const OFFER_PAGE_SIZE_MAX = 100;
 const uuid = z.string().uuid().transform((id) => id.toLowerCase());
 
 const idList = (max: number) =>
-  z
+  boundedArray(max, z
     .array(uuid)
-    .max(max)
+    .max(max))
     .superRefine((ids, ctx) => {
       if (new Set(ids).size !== ids.length) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: "must not repeat an id" });
@@ -222,7 +223,7 @@ export const OfferPreviewSchema = z
     simulation: z
       .object({
         currencyCode: z.string().regex(/^[A-Z]{3}$/),
-        lines: z.array(SimulationLineSchema).min(1).max(100),
+        lines: boundedArray(100, z.array(SimulationLineSchema).min(1).max(100)),
       })
       .strict()
       .optional(),

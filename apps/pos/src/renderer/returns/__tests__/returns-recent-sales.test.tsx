@@ -8,7 +8,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom/vitest';
 
-import { refusalMessage } from '../returns-messages.js';
+import { ANY_TILL_COPY, refusalMessage } from '../returns-messages.js';
 import { SALE_LOOKUP_COPY as COPY } from '../../sale-lookup/sale-lookup-copy';
 import {
   FULL_NUMBER,
@@ -130,7 +130,7 @@ describe('the number field (M-N8, M-N3, M-N4)', () => {
     await userEvent.setup().type(field(), '999{Enter}');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(refusalMessage('sale_not_found'));
-    expect(alert).toHaveTextContent(COPY.notFoundEarlier);
+    expect(alert).toHaveTextContent(ANY_TILL_COPY.fullNumber);
     expect(bridge.lookup).not.toHaveBeenCalled();
   });
 

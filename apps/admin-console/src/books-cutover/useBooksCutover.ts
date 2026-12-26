@@ -12,14 +12,16 @@
  * batch it was for has been replaced.
  */
 import {
+  type OlderPurchases,
   type SubmitBooksCutoverBody,
   consoleGetBooksCutover,
+  consoleGetOlderPurchases,
   consoleSubmitBooksCutoverBatch,
 } from "@/lib/books-cutover-queries";
 import { type KeyedAttempt, reuseOrNewKey } from "@/lib/idempotency-key";
 import { leavesDoubt } from "@/lib/write-answer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   type BooksCutoverRead,
   type SettledSubmit,
@@ -60,6 +62,42 @@ export function useBooksCutoverQuery(tenantId: string) {
       return waiting.current ? WAITING_POLL_MS : false;
     },
   });
+}
+
+export type OlderPurchasesRead =
+  | { kind: "loading" }
+  | { kind: "error"; retry: () => void }
+  | { kind: "ok"; older: OlderPurchases };
+
+const NONE_OLDER: OlderPurchases = { startDate: null, invoices: [], receivedNotBilled: "0" };
+
+/**
+ * RTV-127: what is still open on the purchases from before the start. Asked only with a start
+ * date; its key sits under the cutover's, so a refused send reads it again.
+ */
+export function useOlderPurchases(tenantId: string, enabled: boolean): OlderPurchasesRead {
+  const query = useQuery({
+    queryKey: [...cutoverKey(tenantId), "older-purchases"],
+    queryFn: async (): Promise<OlderPurchases> => {
+      const answer = await consoleGetOlderPurchases(tenantId);
+      // A server from before 1.6.0 has no such list and asks for none of it.
+      if (answer.status === 404) return NONE_OLDER;
+      if (answer.status !== 200 || !answer.data) throw new Error("older_purchases_unread");
+      return answer.data;
+    },
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const { data, isError, refetch } = query;
+  // Stable while its content is: the form's batch is computed from it.
+  return useMemo((): OlderPurchasesRead => {
+    if (!enabled) return { kind: "ok", older: NONE_OLDER };
+    // A failed re-read wins over what was read before: the figures may have changed.
+    if (isError) return { kind: "error", retry: () => void refetch() };
+    if (data) return { kind: "ok", older: data };
+    return { kind: "loading" };
+  }, [enabled, data, isError, refetch]);
 }
 
 export interface BooksCutoverSubmit {

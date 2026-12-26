@@ -30,7 +30,7 @@ import {
 } from "./books-cutover.query";
 import { OpeningBatchInvalidError } from "./books-cutover.rules";
 import { sessionTenant } from "./session-tenant";
-import { BooksCutoverRefusedError, BooksCutoverService, type BooksCutoverBody } from "./books-cutover.service";
+import { BooksCutoverRefusedError, BooksCutoverService, type BooksCutoverBody, type OlderPurchasesBody } from "./books-cutover.service";
 import { annotateAudit, Auditable } from "../audit";
 import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../auth";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -69,6 +69,17 @@ export class BooksCutoverController {
     const id = sessionTenant(request, tenantId);
     annotateAudit(request, { tenant_id: id });
     return this.service.read(id);
+  }
+
+  /** RTV-127 */
+  @Get(`${CUTOVER}/older-purchases`)
+  @UseGuards(RolesGuard)
+  @Roles("owner", "tenant_admin")
+  @Auditable("books_cutover.older_purchases_read")
+  olderPurchases(@Req() request: TenantContextRequest, @Param("tenant_id") tenantId: string): Promise<OlderPurchasesBody> {
+    const id = sessionTenant(request, tenantId);
+    annotateAudit(request, { tenant_id: id });
+    return this.service.olderPurchases(id);
   }
 
   @Post(`${CUTOVER}/batches`)

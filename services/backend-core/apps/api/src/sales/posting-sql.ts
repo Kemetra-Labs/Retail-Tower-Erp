@@ -22,23 +22,38 @@ export const saleLinesRelationSql = (alias: string): string => `sale_lines ${ali
 
 /**
  * RT-418: the subquery under the feed's credit-sale hold, `NOT EXISTS (<this>)`. A sale with responsibilities is held
- * when its intent is a reversal, credit posting is off, not every responsibility is visible, a payer has no ERPNext
- * Customer link (the frozen link when the intent has a resolution version, `frozenPayersLinked`, written by the posting
- * side; the live link otherwise), or the sale has a void, refund or return.
+ * when credit posting is off, not every responsibility is visible, a payer has no ERPNext Customer link (the frozen
+ * link when the intent has a resolution version, `frozenPayersLinked`, written by the posting side; the live link
+ * otherwise), or the sale has a refund.
+ *
+ * RTV-112, its voids and returns: while credit reversal posting is off, every reversal is held, and so is a sale that
+ * has a void or return. While it is on, a reversal is held unless it has its `sale_credit_reversals` row (the split of
+ * cash and debt) AND its sale is already posted (`salePosted`, written by the posting side), and a sale is held only
+ * for a void or return without that row.
  *
  * @param p.intent the posting-status row the hold is evaluated for (its `sale_id`, `kind`, `current_resolution_version`)
  * @param p.creditOn the "responsibilities on" flag
  * @param p.frozenPayersLinked a boolean expression: every frozen line of the intent's current version has a link
+ * @param p.reversalsOn the "credit reversals on" flag (already false unless `creditOn`)
+ * @param p.salePosted a boolean expression: the intent's sale is posted to ERPNext
  */
 export function saleResponsibilityHoldSql(p: {
   readonly intent: string;
   readonly creditOn: string;
   readonly frozenPayersLinked: string;
+  readonly reversalsOn: string;
+  readonly salePosted: string;
 }): string {
   return `SELECT 1 FROM sales s
                  WHERE s.id = ${p.intent}.sale_id
                    AND s.responsibility_count > 0
-                   AND (${p.intent}.kind = 'reversal'
+                   AND ((${p.intent}.kind = 'reversal'
+                         AND NOT (${p.reversalsOn}
+                           AND EXISTS (SELECT 1 FROM sale_credit_reversals cr
+                                        WHERE cr.sale_id = s.id
+                                          AND (cr.void_id = ${p.intent}.source_ref_id
+                                               OR cr.return_id = ${p.intent}.source_ref_id))
+                           AND ${p.salePosted}))
                         OR NOT ${p.creditOn}
                         OR (SELECT count(*) FROM sale_responsibilities sr
                              WHERE sr.sale_id = s.id) <> s.responsibility_count
@@ -50,9 +65,14 @@ export function saleResponsibilityHoldSql(p: {
                              WHERE sr.sale_id = s.id
                                AND (p.external_ref IS NULL OR p.external_ref !~ '[^[:space:]]'))
                         END)
-                        OR EXISTS (SELECT 1 FROM sale_voids v WHERE v.sale_id = s.id)
                         OR EXISTS (SELECT 1 FROM sale_refunds f WHERE f.sale_id = s.id)
-                        OR EXISTS (SELECT 1 FROM sale_returns r WHERE r.sale_id = s.id))`;
+                        OR (${p.intent}.kind <> 'reversal' AND (
+                          EXISTS (SELECT 1 FROM sale_voids v WHERE v.sale_id = s.id
+                                   AND NOT (${p.reversalsOn} AND EXISTS
+                                     (SELECT 1 FROM sale_credit_reversals cv WHERE cv.void_id = v.id)))
+                          OR EXISTS (SELECT 1 FROM sale_returns r WHERE r.sale_id = s.id
+                                      AND NOT (${p.reversalsOn} AND EXISTS
+                                        (SELECT 1 FROM sale_credit_reversals cv WHERE cv.return_id = r.id))))))`;
 }
 
 /**

@@ -186,6 +186,7 @@ import { recordSyncFailureAlert } from "./observability/metrics/worker.metrics";
 import {
   resolveSyncFailureAlertEnabled,
   resolveSyncFailureAlertIntervalMs,
+  resolveSyncFailureAlertWaitingEnabled,
 } from "./sync-failure-alert/sync-failure-alert.config";
 import {
   SyncFailureAlertDbPool,
@@ -529,7 +530,7 @@ function syncFailureAlertProcessorProviderFactory(
   const repo = poolOrNoOp(
     wrapper.pool,
     () => new NoOpSyncFailureAlertRepository(),
-    (pool) => new PgSyncFailureAlertRepository(pool),
+    (pool) => new PgSyncFailureAlertRepository(pool, { waiting: resolveSyncFailureAlertWaitingEnabled() }),
   );
   return new SyncFailureAlertProcessor(
     repo,

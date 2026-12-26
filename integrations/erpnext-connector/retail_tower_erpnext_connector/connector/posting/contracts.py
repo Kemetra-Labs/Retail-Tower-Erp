@@ -3,7 +3,7 @@
 
 """Frozen read-models for the fixed 012 posting-feed contract (T010).
 
-These mirror Data-Pulse-2's ``posting-feed.yaml`` 1:1 (1.25.0-draft, including the RTV-111 drawer cash body, the RT-1703 opening bodies, the RT-1692 purchase bodies, the RT-76 feed-1.2
+These mirror Data-Pulse-2's ``posting-feed.yaml`` 1:1 (1.29.0-draft, including the RTV-32 write-off body, the RTV-111 drawer cash body, the RT-1703 opening bodies, the RT-1692 purchase bodies, the RT-76 feed-1.2
 ``Sale.tenders`` settlement field, the RT-450 tracked-line fields and the RT-1114 ``voucher``
 tender method with its ``redemptionId``). The contract is
 DP2-owned and read-only (FR-015, Principle I) — these DTOs CITE it, never re-derive it.
@@ -54,6 +54,8 @@ WORK_ITEM_KINDS: frozenset[str] = frozenset(
 		"opening_ledger",
 		# RTV-111 (posting feed 1.24.0-draft): parsed and posted here, held back from the heartbeat.
 		"drawer_cash",
+		# RTV-32 (posting feed 1.29.0-draft): parsed and posted here, held back from the heartbeat.
+		"stock_write_off",
 	}
 )
 
@@ -275,6 +277,33 @@ class RefundTender:
 		return cls(method="cash", amount=_non_negative_amount(w, "amount", "RefundTender"))
 
 
+@dataclass(frozen=True)
+class ReceivableAdjustment:
+	"""012 ``ReceivableAdjustment`` (RTV-112): the part of a credit sale's reversal that lowers the payer's debt.
+
+	Backend-Core computes it; the connector only checks that it and the cash paid out add up to the credit
+	note. ``adjustment_ref`` is written to the credit note's remarks.
+	"""
+
+	adjustment_ref: str
+	amount: str
+
+	@classmethod
+	def from_wire(cls, wire: object) -> ReceivableAdjustment:
+		w = _require_object(wire, "ReceivableAdjustment")
+		ref = w.get("adjustmentRef")
+		if not isinstance(ref, str) or not _TENDER_REF_RE.fullmatch(ref):
+			raise ValueError(
+				f"ReceivableAdjustment.adjustmentRef must be a canonical uuid string, got {ref!r}"
+			)
+		amount = w.get("amount")
+		if not isinstance(amount, str) or not _POSITIVE_DECIMAL_RE.fullmatch(amount):
+			raise ValueError(
+				f"ReceivableAdjustment.amount must be a strictly positive exact-decimal string, got {amount!r}"
+			)
+		return cls(adjustment_ref=ref, amount=amount)
+
+
 def _parse_list(raw: object, field: str, parse) -> tuple:
 	if not isinstance(raw, list):
 		raise ValueError(f"ReversalRef.{field} must be a list, got {type(raw).__name__}")
@@ -316,6 +345,8 @@ class ReversalRef:
 	# RT-16 / RT-14 D1+D3: only on a `return` — the returned lines and how the cash was paid out.
 	return_lines: tuple[ReturnLine, ...] = ()
 	refund_tenders: tuple[RefundTender, ...] = ()
+	# RTV-112: only on a `void` or `return` of a credit sale whose reversal lowers the payer's debt.
+	receivable_adjustment: ReceivableAdjustment | None = None
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> ReversalRef:
@@ -324,6 +355,11 @@ class ReversalRef:
 			raise ValueError(f"reversalKind must be one of {sorted(REVERSAL_KINDS)}, got {kind!r}")
 		recorded_at = _optional_instant(wire, "recordedAt")
 		return_lines, refund_tenders = _parse_return_parts(kind, wire)
+		raw_adjustment = wire.get("receivableAdjustment")
+		if raw_adjustment is not None and kind not in ("void", "return"):
+			raise ValueError(
+				f"ReversalRef.receivableAdjustment is only allowed on a void or return, not {kind!r}"
+			)
 		business_date = _optional_date(wire, "businessDate")
 		if business_date is not None and recorded_at is None:
 			# Only BOTH-absent is the older-Backend-Core fallback: a lone day would be ignored by the
@@ -344,6 +380,9 @@ class ReversalRef:
 			business_date=business_date,
 			return_lines=return_lines,
 			refund_tenders=refund_tenders,
+			receivable_adjustment=(
+				None if raw_adjustment is None else ReceivableAdjustment.from_wire(raw_adjustment)
+			),
 		)
 
 
@@ -1062,6 +1101,7 @@ _PURCHASE_INVOICE_KEYS = (
 	"againstReceipts",
 	"warehouseRef",
 	"lines",
+	"supplierInvoiceDate",
 )
 _SUPPLIER_PAYMENT_KEYS = (
 	"paymentRef",
@@ -1267,6 +1307,8 @@ class PurchaseInvoicePosting:
 	against_receipts: tuple[str, ...]
 	warehouse: str | None
 	lines: tuple[PurchaseInvoiceLine, ...]
+	# RTV-127: set when the invoice bills a receipt from before the books start, which ERPNext never had.
+	supplier_invoice_date: str | None = None
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> PurchaseInvoicePosting:
@@ -1310,18 +1352,27 @@ class PurchaseInvoicePosting:
 			against_receipts=receipts,
 			warehouse=warehouse,
 			lines=lines,
+			supplier_invoice_date=(
+				None
+				if wire.get("supplierInvoiceDate") is None
+				else _calendar_date(wire["supplierInvoiceDate"], "PurchaseInvoicePosting.supplierInvoiceDate")
+			),
 		)
 		posting._check_basis()
 		return posting
 
 	def _check_basis(self) -> None:
 		if self.basis == "receipts":
-			if not self.against_receipts or self.warehouse is not None:
+			# RTV-127: a receipt from before the books start is not named, and neither are its lines.
+			older = self.supplier_invoice_date is not None
+			unnamed = any(line.receipt_line_ref is None for line in self.lines)
+			if (not self.against_receipts and not older) or self.warehouse is not None:
 				raise ValueError("a receipts-basis invoice names its receipts and carries no warehouseRef")
-			if any(line.receipt_line_ref is None for line in self.lines):
+			if unnamed and not older:
 				raise ValueError("every line of a receipts-basis invoice names its receiptLineRef")
 		elif (
-			self.against_receipts
+			self.supplier_invoice_date is not None
+			or self.against_receipts
 			or self.warehouse is None
 			or any(line.receipt_line_ref is not None for line in self.lines)
 		):
@@ -1525,6 +1576,7 @@ _OPENING_LEDGER_KEYS = (
 	"payables",
 	"journalLines",
 	"accountant",
+	"receivedNotBilled",
 )
 _OPENING_INVOICE_KEYS = (
 	"rowRef",
@@ -1534,6 +1586,7 @@ _OPENING_INVOICE_KEYS = (
 	"postingDate",
 	"dueDate",
 	"outstandingAmount",
+	"purchaseInvoiceRef",
 )
 _OPENING_JOURNAL_KEYS = ("lineRef", "accountRef", "debit", "credit")
 _OPENING_ACCOUNTANT_KEYS = ("name", "signedOn", "fileSha256")
@@ -1626,6 +1679,8 @@ class OpeningInvoiceRow:
 	posting_date: str
 	due_date: str
 	outstanding_amount: str
+	# RTV-127, payables only: the Retail Tower invoice this debt is what is left of.
+	purchase_invoice_ref: str | None = None
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> OpeningInvoiceRow:
@@ -1641,6 +1696,11 @@ class OpeningInvoiceRow:
 			posting_date=_calendar_date(wire["postingDate"], "OpeningInvoiceRow.postingDate"),
 			due_date=_calendar_date(wire["dueDate"], "OpeningInvoiceRow.dueDate"),
 			outstanding_amount=_positive_amount(wire, "outstandingAmount", "OpeningInvoiceRow"),
+			purchase_invoice_ref=(
+				None
+				if wire.get("purchaseInvoiceRef") is None
+				else _non_empty_str(wire["purchaseInvoiceRef"], "OpeningInvoiceRow.purchaseInvoiceRef")
+			),
 		)
 
 
@@ -1720,6 +1780,8 @@ class OpeningLedgerPosting:
 	journal_lines: tuple[OpeningJournalLine, ...]
 	accountant: OpeningAccountantSignOff
 	require_empty_books: bool = False
+	# RTV-127: the receipts from before the books start that are not billed yet.
+	received_not_billed: str | None = None
 
 	@classmethod
 	def from_wire(cls, wire: Mapping[str, object]) -> OpeningLedgerPosting:
@@ -1742,6 +1804,11 @@ class OpeningLedgerPosting:
 			),
 			accountant=OpeningAccountantSignOff.from_wire(wire["accountant"]),  # type: ignore[arg-type]
 			require_empty_books=_require_empty_books(wire, where),
+			received_not_billed=(
+				None
+				if wire.get("receivedNotBilled") is None
+				else _positive_amount(wire, "receivedNotBilled", where)
+			),
 		)
 
 
@@ -1824,6 +1891,57 @@ class DrawerCashPosting:
 		)
 
 
+_WRITE_OFF_KEYS = (
+	"movementRef",
+	"storeId",
+	"erpnextItemRef",
+	"warehouseRef",
+	"quantity",
+	"unit",
+	"postingDatetime",
+)
+
+
+def _doc_name(raw: object, doctype: str, where: str) -> str:
+	wire = _require_object(raw, where)
+	_reject_unknown_keys(wire, ("doctype", "name"), where, "reference")
+	if wire.get("doctype") != doctype:
+		raise ValueError(f"{where}.doctype must be {doctype!r}, got {wire.get('doctype')!r}")
+	return _non_empty_str(wire.get("name"), f"{where}.name")
+
+
+@dataclass(frozen=True)
+class StockWriteOffPosting:
+	"""012 ``StockWriteOffPosting``: one hand movement that lowers stock. ``quantity`` is what left, always positive."""
+
+	movement_ref: str
+	store_id: str
+	item_code: str
+	warehouse: str
+	quantity: str
+	unit: str
+	posting_datetime: str
+
+	@classmethod
+	def from_wire(cls, wire: object) -> StockWriteOffPosting:
+		wire = _require_object(wire, "StockWriteOffPosting")
+		_reject_unknown_keys(wire, _WRITE_OFF_KEYS, "StockWriteOffPosting", "stock write-off")
+		posting_datetime = wire["postingDatetime"]
+		if not isinstance(posting_datetime, str) or not _RFC3339_DATE_TIME_RE.match(posting_datetime):
+			raise ValueError(
+				f"StockWriteOffPosting.postingDatetime must be a date-time, got {posting_datetime!r}"
+			)
+		return cls(
+			movement_ref=_uuid(wire["movementRef"], "StockWriteOffPosting.movementRef"),
+			store_id=_uuid(wire["storeId"], "StockWriteOffPosting.storeId"),
+			item_code=_doc_name(wire["erpnextItemRef"], "Item", "StockWriteOffPosting.erpnextItemRef"),
+			warehouse=_doc_name(wire["warehouseRef"], "Warehouse", "StockWriteOffPosting.warehouseRef"),
+			quantity=_positive_amount(wire, "quantity", "StockWriteOffPosting"),
+			unit=_non_empty_str(wire["unit"], "StockWriteOffPosting.unit"),
+			posting_datetime=posting_datetime,
+		)
+
+
 @dataclass(frozen=True)
 class CountRefusal:
 	"""012 ``CountRefusal`` — a typed refusal that rides an existing ack category."""
@@ -1874,6 +1992,7 @@ _BODY_OF_KIND = {
 	"opening_stock": "openingStock",
 	"opening_ledger": "openingLedger",
 	"drawer_cash": "drawerCash",
+	"stock_write_off": "stockWriteOff",
 }
 _BODY_PARSERS = {
 	"count": lambda raw: CountPosting.from_wire(raw),
@@ -1886,6 +2005,7 @@ _BODY_PARSERS = {
 	"openingStock": lambda raw: OpeningStockPosting.from_wire(raw),
 	"openingLedger": lambda raw: OpeningLedgerPosting.from_wire(raw),
 	"drawerCash": lambda raw: DrawerCashPosting.from_wire(raw),
+	"stockWriteOff": lambda raw: StockWriteOffPosting.from_wire(raw),
 }
 
 
@@ -1939,6 +2059,8 @@ class PostingWorkItem:
 	opening_ledger: OpeningLedgerPosting | None = None
 	# RTV-111: the body of a ``drawer_cash`` item (``sale`` is then None).
 	drawer_cash: DrawerCashPosting | None = None
+	# RTV-32: the body of a ``stock_write_off`` item (``sale`` is then None).
+	stock_write_off: StockWriteOffPosting | None = None
 	# RTV-70: the site's zone at a count's approval (1.23.0-draft); None from an older Backend-Core.
 	site_timezone: str | None = None
 
@@ -1964,6 +2086,7 @@ class PostingWorkItem:
 				"openingStock": wire.get("openingStock"),
 				"openingLedger": wire.get("openingLedger"),
 				"drawerCash": wire.get("drawerCash"),
+				"stockWriteOff": wire.get("stockWriteOff"),
 			},
 		)
 		sale = None if raw_sale is None else Sale.from_wire(raw_sale)  # type: ignore[arg-type]
@@ -1991,6 +2114,7 @@ class PostingWorkItem:
 			opening_stock=parsed.get("openingStock"),  # type: ignore[arg-type]
 			opening_ledger=parsed.get("openingLedger"),  # type: ignore[arg-type]
 			drawer_cash=parsed.get("drawerCash"),  # type: ignore[arg-type]
+			stock_write_off=parsed.get("stockWriteOff"),  # type: ignore[arg-type]
 			site_timezone=_parse_site_timezone(wire.get("siteTimezone")),
 		)
 

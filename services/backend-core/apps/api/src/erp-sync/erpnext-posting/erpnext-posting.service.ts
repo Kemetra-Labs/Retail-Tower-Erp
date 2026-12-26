@@ -56,7 +56,9 @@ import {
 } from "./posting-work-item.projection";
 import { buildOpeningWorkItem, OpeningWorkItemNotBuildableError } from "../books-cutover/opening-work-item";
 import { isOpeningPostingKind, releaseAfterOpeningPosted, type OpeningPostingKind } from "../books-cutover/books-cutover.store";
-import { buildDrawerCashWorkItem, DRAWER_CASH_KIND, DrawerCashWorkItemNotBuildableError, saysDrawerCashPosted } from "../drawer-cash/drawer-cash-work-item";
+import { buildDrawerCashWorkItem, DRAWER_CASH_KIND, DrawerCashWorkItemNotBuildableError } from "../drawer-cash/drawer-cash-work-item";
+import { buildWriteOffWorkItem, WRITE_OFF_KIND, WriteOffWorkItemNotBuildableError } from "../write-off/write-off-work-item";
+import { isStaleResolution, isSupersededAttempt, reportsReconciliation, saysFixedBodyPosted } from "./ack-versions";
 import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
@@ -67,7 +69,8 @@ import {
   type PurchasePostingKind,
 } from "./purchase-posting.port";
 import { sanitizeRejectionMessage } from "../../common/rejection-message";
-import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
+import { closeCreditReversalsOfSale, FROZEN_PAYERS_LINKED_SQL, releaseCreditReversalsOfSale, SALE_POSTED_SQL } from "./credit-reversal-release";
+import { isFeedCreditReversalsEnabled, isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 import { isVatLineTreatmentEnabled } from "./vat-line-treatment-gate";
 
 /**
@@ -89,20 +92,11 @@ export const POSTING_FEED_MAX_PAGE = 500;
 export const POSTING_RETRY_BUDGET = 5;
 
 /**
- * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
- * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
- */
-export const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
-                            SELECT 1 FROM erpnext_posting_resolution fr
-                             WHERE fr.intent_id = erpnext_posting_status.id
-                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
-                               AND fr.payer_external_ref ~ '[^[:space:]]')`;
-
-/**
  * The feed page query (`pullPostings`): one statement, so one snapshot decides both the holds and the
  * Connector cursor (RT-418). RT-1463 pins its text (`posting-sql-frozen.unit.spec.ts`): the catalog split
  * may compose it from a sales SQL fragment (owner decision, RT-1463 comment 18321) but must not change it.
- * $1 since (bigint | null), $2 limit, $3 responsibilities on, $4 tracked-selling gate, $5 tenant.
+ * $1 since (bigint | null), $2 limit, $3 responsibilities on, $4 tracked-selling gate, $5 tenant,
+ * $6 credit reversals on.
  */
 export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
              SELECT ($4::boolean AND COALESCE(
@@ -129,6 +123,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                   intent: "erpnext_posting_status",
                   creditOn: "$3::boolean",
                   frozenPayersLinked: FROZEN_PAYERS_LINKED_SQL,
+                  reversalsOn: "$6::boolean", salePosted: SALE_POSTED_SQL,
                 })})
               AND NOT EXISTS (
                 SELECT 1 FROM ${saleLinesRelationSql("tsl")}
@@ -327,6 +322,7 @@ const ROW_BUILD_FAILURES = [
   PurchaseWorkItemNotBuildableError,
   OpeningWorkItemNotBuildableError,
   DrawerCashWorkItemNotBuildableError,
+  WriteOffWorkItemNotBuildableError,
 ] as const;
 
 function isRowBuildFailure(err: unknown): err is Error {
@@ -366,7 +362,8 @@ interface FeedRow {
     | "transfer_receive"
     | PurchasePostingKind
     | OpeningPostingKind
-    | typeof DRAWER_CASH_KIND;
+    | typeof DRAWER_CASH_KIND
+    | typeof WRITE_OFF_KIND;
   readonly sale_id: string | null;
   readonly source_ref_id: string;
   readonly source_system: string;
@@ -493,6 +490,7 @@ export class ErpnextPostingService {
             isFeedResponsibilitiesEnabled(),
             isTrackedSellingEnabled(),
             input.tenantId,
+            isFeedCreditReversalsEnabled(),
           ],
         );
 
@@ -613,6 +611,20 @@ export class ErpnextPostingService {
             await buildDrawerCashWorkItem(client, {
               id: row.id,
               sourceRefId: row.source_ref_id,
+              sourceSystem: row.source_system,
+              externalId: row.external_id,
+              payloadHash: row.payload_hash,
+              sequence: row.sequence,
+              currentResolutionVersion: row.current_resolution_version,
+            }),
+          );
+          continue;
+        }
+        if (row.kind === WRITE_OFF_KIND) {
+          // RTV-32: a hand write-off is built from its frozen row only.
+          items.push(
+            await buildWriteOffWorkItem(client, {
+              id: row.id,
               sourceSystem: row.source_system,
               externalId: row.external_id,
               payloadHash: row.payload_hash,
@@ -835,8 +847,8 @@ export class ErpnextPostingService {
     input: AckOutcomeInput,
     row: TerminalRow,
   ): Promise<AckOutcomeResult> {
-    if (row.status === "permanently_rejected" && saysDrawerCashPosted(input, row)) {
-      return await this.lateDrawerCashPosted(client, input, row);
+    if (row.status === "permanently_rejected" && saysFixedBodyPosted(input, row)) {
+      return await this.lateFixedBodyPosted(client, input, row);
     }
     if (reportsReconciliation(input, row) && row.status === "permanently_rejected") {
       return await this.reconcileTerminal(client, input, row);
@@ -861,11 +873,12 @@ export class ErpnextPostingService {
   }
 
   /**
-   * RTV-111: `posted` on a refused drawer cash fact. The entry exists in ERPNext and its body is the only one the fact
-   * ever has, so the row becomes posted: left refused, a person could enter the cash by hand a second time. A row that
-   * already needs reconciliation keeps its evidence (an echo for the same entry, a conflict for another).
+   * RTV-111, RTV-32: `posted` on a refused drawer cash fact or write-off. The entry exists in ERPNext and its body is
+   * the only one the row ever has, so the row becomes posted: left refused, a person could enter it by hand a second
+   * time. A row that already needs reconciliation keeps its evidence (an echo for the same entry, a conflict for
+   * another).
    */
-  private async lateDrawerCashPosted(
+  private async lateFixedBodyPosted(
     client: PoolClient,
     input: AckOutcomeInput,
     row: TerminalRow,
@@ -875,6 +888,13 @@ export class ErpnextPostingService {
     }
     // The message exists only while the row is dead-lettered (0071 CHECK).
     await client.query(`UPDATE erpnext_posting_status SET rejection_message = NULL WHERE id = $1`, [input.workItemRef]);
+    // RTV-32: a write-off's refused effect is pending again before it is confirmed. A drawer fact has no effect, and
+    // one that a stock count took over is no longer linked here.
+    await applyPostingSignalToEffects(client, {
+      postingStatusId: input.workItemRef,
+      signal: "repair_re_post",
+      stateReason: "late_posted",
+    });
     return { replayed: false, outcome: await this.applyPosted(client, input) };
   }
 
@@ -996,6 +1016,9 @@ export class ErpnextPostingService {
       erpDocumentRef: documentRef,
       erpConfirmedAt: r.rows[0]!.posted_at,
     });
+    // RTV-112: a credit sale's waiting voids and returns go past the Connector's cursor. Also with the switch off:
+    // they stay held, but keep the sale's current mapping.
+    await releaseCreditReversalsOfSale(client, input.workItemRef);
     return {
       workItemRef: input.workItemRef,
       outcome: "posted",
@@ -1112,6 +1135,8 @@ export class ErpnextPostingService {
     // §VII reconciliation / DLQ signal — a posting row just dead-lettered. A
     // SIGNAL: it never alters the ack outcome (the row is already updated above).
     recordErpnextPostingReconciliation();
+    // RTV-112: a sale that needs reconciliation is never offered again, so its voids and returns can never post.
+    await closeCreditReversalsOfSale(client, rejection, (closed) => this.applyRejected(client, closed));
     return {
       workItemRef,
       outcome: "permanently_rejected",
@@ -1195,53 +1220,4 @@ function assertCountAckShape(input: AckOutcomeInput, isCount: boolean): void {
 
 function recordedKindOf(outcome: AckOutcomeKind): RecordedOutcomeKind {
   return outcome === "reconciliation_required" ? "permanently_rejected" : outcome;
-}
-
-/**
- * RT-332: the connector echoed a resolution version that is not the row's
- * current frozen version. Rows without a frozen version (pre-0037) and acks
- * without an echo (older connectors) are never stale.
- * RTV-111: nor is a `posted` drawer cash fact. Sending it again changes only the version, never the body, so the entry
- * an earlier offer made is the right one.
- */
-function isStaleResolution(
-  input: AckOutcomeInput,
-  row: { current_resolution_version: number | null; kind?: string },
-): boolean {
-  if (saysDrawerCashPosted(input, row)) return false;
-  return (
-    input.resolutionVersion !== undefined &&
-    row.current_resolution_version !== null &&
-    input.resolutionVersion !== row.current_resolution_version
-  );
-}
-
-/**
- * RT-333: a `failed_transient` / `permanently_rejected` ack from a superseded
- * resolution version reports on a resolution that no longer applies. (A stale
- * `posted` / `reconciliation_required` still records reconciliation: an ERP
- * document exists.)
- */
-function isSupersededAttempt(
-  input: AckOutcomeInput,
-  row: { current_resolution_version: number | null; kind?: string },
-): boolean {
-  return (
-    (input.outcome === "failed_transient" || input.outcome === "permanently_rejected") &&
-    isStaleResolution(input, row)
-  );
-}
-
-/**
- * RT-332: the ack reports that an ERP document exists that does not match the
- * intent's current frozen resolution.
- */
-function reportsReconciliation(
-  input: AckOutcomeInput,
-  row: { current_resolution_version: number | null; kind?: string },
-): boolean {
-  return (
-    input.outcome === "reconciliation_required" ||
-    (input.outcome === "posted" && isStaleResolution(input, row))
-  );
 }

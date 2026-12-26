@@ -2391,7 +2391,9 @@ paths:
         adjustment, a refund for `refundTenders`). The feed holds reversal
         work items of responsibility-bearing sales (RT-418) until RT-571 /
         RT-419 define that ERPNext shape; this contract does not lift that hold
-        and changes no posting-feed field.
+        and changes no posting-feed field. RTV-112 has since defined that shape
+        (`erpnext-connector/posting-feed.yaml` 1.27.0-draft); the hold stays
+        until it is switched on.
       parameters:
         - $ref: "#/components/parameters/SaleRef"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -5230,8 +5232,8 @@ components:
         owes instead of being paid out. A fact recorded with the reversal, NOT
         a receivable balance (ERPNext owns the A/R balance): it reaches the
         payer's ERPNext Customer only through the posting feed (Backend-Core →
-        ERPNext-Connector → ERPNext), held until RT-571 / RT-419 define its
-        shape.
+        ERPNext-Connector → ERPNext), as `posting-feed.yaml` 1.27.0-draft
+        (RTV-112) defines.
       properties:
         adjustmentRef:
           type: string

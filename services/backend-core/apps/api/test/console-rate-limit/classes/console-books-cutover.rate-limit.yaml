@@ -2,6 +2,7 @@
 # packages/contracts/openapi/console-books-cutover.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
 
 consoleGetBooksCutover: cheapRead
+consoleGetOlderPurchases: cheapRead
 consoleSubmitBooksCutoverBatch: write
 consoleGetBooksStart: cheapRead
 consoleSetBooksStart: write

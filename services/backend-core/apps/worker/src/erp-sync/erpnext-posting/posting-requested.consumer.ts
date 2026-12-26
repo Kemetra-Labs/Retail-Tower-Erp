@@ -80,6 +80,7 @@ import {
   resolutionTrackingJoin,
   resolutionTrackingSelect,
   runWithTenantContext,
+  recordLostCreditSale,
 } from "@data-pulse-2/db";
 import {
   createLogger,
@@ -116,7 +117,7 @@ export type PostingRequestedPayload = z.infer<
 
 export const POSTING_REQUESTED_CONSUMER_ID = "worker.erpnext.posting.requested";
 
-type RejectionCategory = "unmapped_item" | "unmapped_store";
+type RejectionCategory = "unmapped_item" | "unmapped_store" | "reconciliation_required";
 
 /**
  * RT-173: thrown for a reversal whose sale has no `sale_post` posting-status row
@@ -261,6 +262,7 @@ export class PostingRequestedConsumer
         // same transaction, so a later retire / re-point of a map can neither
         // strand nor retarget it. A re-delivery no-op inserted nothing.
         const intentId = inserted.rows[0]?.id;
+        await recordLostCreditSale(client, intentId, verdict);
         let closed = false;
         if (intentId !== undefined) {
           // RT-427: the event's effects now have their intent (same transaction).
@@ -392,6 +394,19 @@ export class PostingRequestedConsumer
     | { status: "permanently_rejected"; rejectionCategory: RejectionCategory }
   > {
     if (input.kind === "reversal") {
+      // RTV-112: a credit sale that needs reconciliation is never offered again, so a void or return recorded
+      // after that can never post either. Credit sales are told by the payer link frozen on the sale's lines.
+      const lost = await client.query(
+        `SELECT 1 FROM erpnext_posting_status sp
+          WHERE sp.tenant_id = $1 AND sp.kind = 'sale_post' AND sp.sale_id = $2 AND sp.source_ref_id = $2
+            AND sp.status = 'permanently_rejected' AND sp.rejection_category = 'reconciliation_required'
+            AND EXISTS (SELECT 1 FROM erpnext_posting_resolution pr
+                         WHERE pr.intent_id = sp.id AND pr.payer_external_ref IS NOT NULL)`,
+        [input.tenantId, input.saleId],
+      );
+      if ((lost.rowCount ?? 0) > 0) {
+        return { status: "permanently_rejected", rejectionCategory: "reconciliation_required" };
+      }
       const frozen = await client.query(
         `SELECT 1 FROM erpnext_posting_status
           WHERE tenant_id = $1 AND kind = 'sale_post' AND sale_id = $2

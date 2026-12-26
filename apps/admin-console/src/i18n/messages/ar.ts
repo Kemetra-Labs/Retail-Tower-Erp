@@ -27,6 +27,7 @@ import { catalog } from "./ar/catalog";
 import { catalogImport } from "./ar/catalogImport";
 import { common } from "./ar/common";
 import { counts } from "./ar/counts";
+import { dayClose } from "./ar/dayClose";
 import { devices } from "./ar/devices";
 import { downloadPos } from "./ar/downloadPos";
 import { erp } from "./ar/erp";
@@ -125,6 +126,7 @@ export const AR_MODULES = {
   settings,
   lostDemand,
   cashDifferences,
+  dayClose,
   cashierExceptions,
   reorder,
   notSelling,
@@ -189,6 +191,7 @@ export const ar = {
   ...settings,
   ...lostDemand,
   ...cashDifferences,
+  ...dayClose,
   ...cashierExceptions,
   ...reorder,
   ...notSelling,

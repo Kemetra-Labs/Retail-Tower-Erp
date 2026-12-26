@@ -13,6 +13,7 @@ import type { DatabaseHandle } from '../db/client.js';
 import type { DrawerKickTransport } from '../drawer/drawer-kick-transport.js';
 import type { DrawerSlot } from '../drawer/drawer-slot.js';
 import type { PrintPipeline } from '../receipts/print-pipeline.js';
+import { createSaleHistoryClient } from '../sale-history/sale-history-client.js';
 import { bindSalesRepository } from '../sales/repositories/sales.repository.js';
 import { createSaleVoidRepository } from '../sale-void/sale-void-repository.js';
 import { DEFAULT_CURRENCY_CODE } from '../sales-sync/create-sale-sync-client.js';
@@ -46,6 +47,7 @@ import { createReturnExecutionsDispatcher } from './returns-execution-dispatch.j
 import { createExecutionEnqueuer } from './returns-execution-enqueue.js';
 import { createReturnExecutionsRepository } from './returns-execution-repository.js';
 import { createReturnOriginRepository } from './returns-origin-repository.js';
+import { createStoreSales } from './returns-store-sales.js';
 import {
   createReturnsRepository,
   type JournalEntry,
@@ -170,6 +172,20 @@ export interface ComposedReturns {
    * synchronous, like every worker stop in `bootstrap-workers.ts`.
    */
   readonly stop: () => void;
+}
+
+/** RTV-152: this till's branch and label, as the pairing recorded them; null when unpaired. */
+function tillHeaderOf(db: DatabaseHandle) {
+  return (): { branchName: string; terminalLabel: string } | null => {
+    const row = (
+      db.prepare('SELECT branch_name, terminal_label FROM terminal_assignment WHERE id = 1') as {
+        get(): { branch_name: string | null; terminal_label: string } | undefined;
+      }
+    ).get();
+    return row === undefined
+      ? null
+      : { branchName: row.branch_name ?? '', terminalLabel: row.terminal_label };
+  };
 }
 
 /** Renderer views of journal rows, each with its payout and last cause (one query each). */
@@ -303,6 +319,8 @@ export function composeReturns(deps: ComposeReturnsDeps): ComposedReturns {
     sales,
     saleRefs: createSaleSyncStateRepo(deps.db),
     voids: { blocksReturn: (saleId) => saleVoids.liveForSale(saleId) !== null },
+    // RTV-152: another till's sale is found in the store's sale history (manager envelope only).
+    storeSales: createStoreSales(createSaleHistoryClient(deps.http)),
     client,
     dispatcher,
     resolver,
@@ -321,6 +339,7 @@ export function composeReturns(deps: ComposeReturnsDeps): ComposedReturns {
     repo,
     payouts,
     sales,
+    tillHeader: tillHeaderOf(deps.db),
     audit,
     drawer: deps.drawer,
     ...(deps.drawerSlot === undefined ? {} : { drawerSlot: deps.drawerSlot }),

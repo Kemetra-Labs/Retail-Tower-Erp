@@ -7,7 +7,7 @@ import type { DrawerCashFactRef, ShiftDrawerPostings } from "../../pos-shifts";
 import { latestBooksStart } from "../books-cutover/books-start.store";
 import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-insert";
 import { DRAWER_CASH_KIND, DRAWER_CASH_SOURCE_SYSTEM, drawerCashExternalId, drawerCashSource } from "./drawer-cash-work-item";
-import { readDrawerCashSwitch } from "./drawer-cash.store";
+import { readPostingSwitch } from "../posting-switch";
 
 /** The exact list of the partial unique index of migration 0187. A code constant, never caller input. */
 const DRAWER_CASH_KINDS_SQL = "('drawer_cash')";
@@ -18,7 +18,7 @@ export class ErpShiftDrawerPostings implements ShiftDrawerPostings {
   /** The books start date once the tenant's switch is on: a shift of an earlier day belongs to the opening balances. */
   async postsFrom(client: PoolClient, tenantId: string): Promise<string | null> {
     if (!this.postingAllowed) return null;
-    if ((await readDrawerCashSwitch(client, tenantId))?.enabled !== true) return null;
+    if ((await readPostingSwitch(client, "tenant_drawer_cash_settings", tenantId))?.enabled !== true) return null;
     return this.booksStart(client, tenantId);
   }
 

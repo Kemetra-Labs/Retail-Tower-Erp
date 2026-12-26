@@ -32,6 +32,7 @@ ALLOWLIST=(
   deploy/apply-domain-grants.sh
   docs/operations/sql/release-prerequisites.sql
   docs/operations/sql/sale-responsibilities-feed-rehead.sql
+  docs/operations/sql/sale-credit-reversals-feed-rehead.sql
   docs/operations/sql/erpnext-posting-resolution-catchup.sql
   docs/operations/sql/inventory-effect-integration-catchup.sql
   docs/operations/sql/erp-provisioning-host-label-catchup.sql

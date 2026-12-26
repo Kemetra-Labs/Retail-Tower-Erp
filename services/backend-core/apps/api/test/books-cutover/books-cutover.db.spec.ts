@@ -123,7 +123,7 @@ async function connectorKinds(kinds: string[]): Promise<void> {
 /** The feed page query itself, under tenant A: which rows the holds let through (no work item is built). */
 async function offeredIds(): Promise<string[]> {
   return runWithTenantContext(env!.app, { tenantId: TENANT_A, isPlatformAdmin: false }, async (client) => {
-    const r = await client.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [null, 500, false, false, TENANT_A]);
+    const r = await client.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [null, 500, false, false, TENANT_A, false]);
     return r.rows.map((x) => x.id);
   });
 }
@@ -312,6 +312,8 @@ describe("a balanced submit", () => {
       stock_line_count: 1,
       receivable_count: 1,
       payable_count: 1,
+      carried_invoice_count: 0,
+      nothing_to_open: false,
       journal_line_count: 1,
       accountant_file_sha256: "b".repeat(64),
       closed_posting_count: 0,
@@ -359,7 +361,7 @@ describe("the feed holds and releases", () => {
     await ackPosted(stock.workItemRef, "Stock Reconciliation");
     expect((await service().read(TENANT_A)).status).toBe("posting");
     const after = await runWithTenantContext(env!.app, { tenantId: TENANT_A, isPlatformAdmin: false }, async (client) => {
-      const r = await client.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [before.cursor, 500, false, false, TENANT_A]);
+      const r = await client.query<{ id: string }>(POSTING_FEED_PAGE_SQL, [before.cursor, 500, false, false, TENANT_A, false]);
       return r.rows.map((x) => x.id);
     });
     expect(after).toEqual(expect.arrayContaining([POST_A_PENDING, POST_A_REVERSAL]));
@@ -538,7 +540,7 @@ describe("a failed batch and its replacement (tenant B)", () => {
     );
     const pageB = (since: string | null) =>
       runWithTenantContext(env!.app, { tenantId: TENANT_B, isPlatformAdmin: false }, async (client) => {
-        const r = await client.query<{ id: string; sequence: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, TENANT_B]);
+        const r = await client.query<{ id: string; sequence: string }>(POSTING_FEED_PAGE_SQL, [since, 500, false, false, TENANT_B, false]);
         return r.rows;
       });
     const page = await pageB(null);

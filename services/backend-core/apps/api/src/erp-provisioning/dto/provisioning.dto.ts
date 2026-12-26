@@ -6,6 +6,7 @@
 import { z } from "zod";
 
 import { STEP_NAMES, STEP_OUTCOMES } from "../provisioning-state";
+import { boundedArray } from "../../common/bounded-array";
 
 const ERROR_CLASSES = ["failed_transient", "permanently_rejected", "conflict", "capacity", "compatibility", "dependency"] as const;
 
@@ -50,7 +51,7 @@ export const OutcomeBodySchema = z
         frappeVersion: z.string().max(32).optional(),
         connectorVersion: z.string().max(32).optional(),
         fiscalReadiness: z.literal("not_assessed"),
-        stores: z.array(ResultStoreSchema).max(500),
+        stores: boundedArray(500, z.array(ResultStoreSchema).max(500)),
       })
       .strict()
       .optional(),

@@ -18,10 +18,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const getCutover = vi.fn();
 const submitBatch = vi.fn();
 const offerAll = vi.fn();
+const getOlder = vi.fn();
 vi.mock("@/lib/books-cutover-queries", () => ({
   consoleGetBooksCutover: (...a: unknown[]) => getCutover(...a),
   consoleSubmitBooksCutoverBatch: (...a: unknown[]) => submitBatch(...a),
   consoleOfferOpeningPartsAgain: (...a: unknown[]) => offerAll(...a),
+  consoleGetOlderPurchases: (...a: unknown[]) => getOlder(...a),
 }));
 const getReading = vi.fn();
 const requestReading = vi.fn();
@@ -76,6 +78,24 @@ const transfer = (transferId: string) => ({
   dispatchedAt: "2026-04-30T18:00:00.000Z",
   lines: [{ productId: PRODUCT, unit: "Nos", quantity: "3" }],
 });
+const NONE_OLDER = { startDate: "2026-05-01", invoices: [], receivedNotBilled: "0" };
+const INVOICE = "0190f000-0000-7000-8000-0000000000f1";
+const SUPPLIER = "0190f000-0000-7000-8000-0000000000f2";
+const older = {
+  startDate: "2026-05-01",
+  invoices: [
+    {
+      invoiceId: INVOICE,
+      supplierId: SUPPLIER,
+      supplierName: "Nile Trading",
+      supplierInvoiceNumber: "INV-7",
+      invoiceDate: "2026-04-02",
+      dueDate: "2026-05-02",
+      outstandingAmount: "60.00",
+    },
+  ],
+  receivedNotBilled: "40.00",
+};
 const wait: BooksOpeningWait = {
   startDate: "2026-05-01",
   since: "2026-04-20T08:00:00.000Z",
@@ -176,7 +196,9 @@ async function fill(): Promise<void> {
 const send = () => fireEvent.click(button("Send the opening balances"));
 
 beforeEach(() => {
-  for (const f of [getCutover, submitBatch, offerAll, getReading, requestReading]) f.mockReset();
+  for (const f of [getCutover, submitBatch, offerAll, getOlder, getReading, requestReading])
+    f.mockReset();
+  getOlder.mockResolvedValue({ status: 200, data: NONE_OLDER });
   resetRateLimit();
   getReading.mockResolvedValue(reading(null));
   activeContext.mockReturnValue({
@@ -412,6 +434,109 @@ describe("sending with a start date", () => {
     expect(within(goods).queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Check ERPNext" })).toBeNull();
     expect(getReading).not.toHaveBeenCalled();
+  });
+});
+
+describe("purchases from before the start", () => {
+  /** Stock of 100 is exactly what the older invoice (60) and goods not billed (40) owe. */
+  async function fillWithOlder(): Promise<void> {
+    await screen.findByTestId("books-cutover-older");
+    pickStock();
+    fireEvent.change(screen.getByLabelText(/^Accountant's name/), { target: { value: "Lab" } });
+    fireEvent.change(screen.getByLabelText(/^Signed on/), { target: { value: "2026-05-02" } });
+    pick(/^Signed file/, "abc", "signed.pdf");
+    await waitFor(() =>
+      expect(screen.getByTestId("books-cutover-balance").textContent).toBe("The batch balances."),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  test("listed, added to the batch, and confirmed before the send", async () => {
+    getOlder.mockResolvedValue({ status: 200, data: older });
+    renderPage(first({}));
+    await fillWithOlder();
+    const list = screen.getByTestId("books-cutover-older");
+    expect(list.textContent).toContain("Nile Trading");
+    expect(list.textContent).toContain("INV-7");
+    expect(screen.queryByTestId("books-cutover-nothing")).toBeNull();
+    send();
+    expect(screen.getByTestId("books-cutover-blockers").textContent).toContain(
+      "Confirm the amounts still open",
+    );
+    expect(submitBatch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("books-cutover-older-confirm"));
+    submitBatch.mockResolvedValue({ status: 201, data: first({}) });
+    send();
+    await waitFor(() => expect(submitBatch).toHaveBeenCalledTimes(1));
+    expect(submitBatch.mock.calls[0]?.[1]).toMatchObject({
+      receivedNotBilled: "40.00",
+      payables: [
+        {
+          partyId: SUPPLIER,
+          legacyInvoiceNumber: "INV-7",
+          postingDate: "2026-04-02",
+          dueDate: "2026-05-02",
+          outstandingAmount: "60.00",
+          purchaseInvoiceId: INVOICE,
+        },
+      ],
+    });
+  });
+
+  test("the payables file may not repeat one of them", async () => {
+    getOlder.mockResolvedValue({ status: 200, data: older });
+    renderPage(first({}));
+    await fillWithOlder();
+    pick(
+      /^Payables/,
+      `party_id,invoice_number,posting_date,due_date,outstanding_amount\n${SUPPLIER},INV-7,2026-04-02,2026-05-02,60`,
+    );
+    await screen.findByTestId("books-cutover-payables-read");
+    fireEvent.click(screen.getByTestId("books-cutover-older-confirm"));
+    send();
+    expect(screen.getByTestId("books-cutover-older").textContent).toContain(
+      "Remove them from the file: INV-7",
+    );
+    expect(submitBatch).not.toHaveBeenCalled();
+  });
+
+  test("a list that could not be read keeps the send back", async () => {
+    getOlder.mockResolvedValue({ status: 500 });
+    renderPage(first({}));
+    expect(await screen.findByText(/could not be loaded/)).toBeTruthy();
+    send();
+    expect(screen.getByTestId("books-cutover-blockers").textContent).toContain("not loaded yet");
+    expect(submitBatch).not.toHaveBeenCalled();
+  });
+
+  test("nothing at all to open: said once, sent with no lines", async () => {
+    renderPage(first({}));
+    fireEvent.click(await screen.findByTestId("books-cutover-nothing"));
+    fireEvent.change(screen.getByLabelText(/^Accountant's name/), { target: { value: "Lab" } });
+    fireEvent.change(screen.getByLabelText(/^Signed on/), { target: { value: "2026-05-02" } });
+    pick(/^Signed file/, "abc", "signed.pdf");
+    await new Promise((r) => setTimeout(r, 50));
+    submitBatch.mockResolvedValue({ status: 201, data: first({}) });
+    send();
+    await waitFor(() => expect(submitBatch).toHaveBeenCalledTimes(1));
+    expect(submitBatch.mock.calls[0]?.[1]).toMatchObject({
+      nothingToOpen: true,
+      stock: [],
+      receivables: [],
+      payables: [],
+      journalLines: [],
+    });
+  });
+
+  test("not offered once a file is chosen, or without a start date", async () => {
+    renderPage(first({}));
+    await screen.findByTestId("books-cutover-nothing");
+    pickStock();
+    await waitFor(() => expect(screen.queryByTestId("books-cutover-nothing")).toBeNull());
+    cleanup();
+    renderPage(first(null));
+    await screen.findByTestId("books-cutover-form");
+    expect(screen.queryByTestId("books-cutover-nothing")).toBeNull();
   });
 });
 
