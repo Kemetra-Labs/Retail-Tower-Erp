@@ -79,8 +79,10 @@ export const vatSetting: MessagesOf<typeof ar> = {
     other: "{count} products are at another rate, which can't be posted yet",
   },
   "vatSetting.lines.storeNote":
-    "VAT can be turned on once these are decided. A store's own category counts too: if a product is not in the list, check its store values.",
-  "vatSetting.lines.sales": "Sales not posted yet",
+    "A store's own category counts too: if a product is not in the list, check its store values.",
+  "vatSetting.lines.turnOnNote":
+    "VAT can be turned on once each of them has a category that can be posted: 14%, zero-rated or exempt.",
+  "vatSetting.lines.sales": "Sales waiting to post",
   "vatSetting.lines.waitingNone": "No sale is waiting.",
   "vatSetting.lines.waiting": {
     one: "{count} sale is waiting. It does not stop the change.",

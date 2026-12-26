@@ -1,14 +1,13 @@
+import {
+  ProductsWithoutCategory,
+  WaitingSales,
+  productsBlockVat,
+} from "@/components/LineTreatmentFacts";
 import { DateTime, useT } from "@/i18n";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useVatSettingQuery } from "@/lib/useVatSetting";
 import type { TenantVatSetting } from "@/lib/vat-setting-queries";
 import { REASON_MAX, applyStatusKey } from "@/lib/vatSettingLogic";
-import {
-  ProductsWithoutCategory,
-  WaitingSales,
-  productsBlockVat,
-} from "@/vat-setting/LineTreatmentFacts";
-import { allowedLink } from "../links";
 import type { PanelFocus } from "../panel/usePanel";
 import { Pill } from "../ui";
 import { SwitchControl, useSwitchHost } from "./FeatureSheet";
@@ -95,7 +94,11 @@ function Body({
         {lines ? (
           <>
             <Line label={t("vatSetting.lines.products")}>
-              <ProductsWithoutCategory lines={lines} linkProducts={linkProducts} />
+              <ProductsWithoutCategory
+                lines={lines}
+                registered={setting.vatRegistered}
+                linkProducts={linkProducts}
+              />
             </Line>
             <Line label={t("vatSetting.lines.sales")}>
               <WaitingSales lines={lines} />
@@ -130,7 +133,7 @@ export function Tax({
   const setting = query.data?.kind === "ok" ? query.data.setting : undefined;
   // As classic, the switch's answer is never lost: the open sheet keeps the last good read.
   const last = useLastRead(setting);
-  const linkProducts = allowedLink("/next/products", allowed) !== null;
+  const linkProducts = allowed.has("/catalog/products");
   const open = last && productsBlockVat(last) ? last.lineTreatment : undefined;
   return (
     <SettingsPanel id="d-org-tax" title={c.tTax}>
@@ -152,7 +155,15 @@ export function Tax({
           label={(on) => t(on ? "vatSetting.turnOn" : "vatSetting.turnOff")}
           submit={(on) => t(on ? "vatSetting.form.submitOn" : "vatSetting.form.submitOff")}
           body={(on) => (on ? w.vatOnBody : w.vatOffBody)}
-          unmet={open ? <ProductsWithoutCategory lines={open} linkProducts={linkProducts} /> : null}
+          unmet={
+            open ? (
+              <ProductsWithoutCategory
+                lines={open}
+                registered={false}
+                linkProducts={linkProducts}
+              />
+            ) : null
+          }
           notReady={open !== undefined}
           warning={{ title: t("vatSetting.warning.title"), body: t("vatSetting.warning.body") }}
           reason={{

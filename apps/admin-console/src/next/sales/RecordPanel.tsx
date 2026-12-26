@@ -12,14 +12,14 @@ import { shiftClosesHref, tenderMethodKey } from "@/sales-core/saleLogic";
 import { usePostingRepair } from "@/sales-core/usePostingRepair";
 import { type SaleScope, useSaleDetail } from "@/sales-core/useSales";
 import { useVatPerProduct } from "@/sales-core/useVatPerProduct";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { allowedLink } from "../links";
 import { fmtQty } from "../quantity";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { dateTimeLabel, fmtAmount } from "../today/format";
-import { Check, ConfirmDialog, Note, Pill, trapTab } from "../ui";
+import { Button, Check, ConfirmDialog, Note, Pill, trapTab } from "../ui";
 import type { SalesCopy } from "./copy";
 import { Amt, FailurePanel, Loading } from "./parts";
 
@@ -103,12 +103,11 @@ function SideBlock({
   repair,
   timeZone,
   linksHref,
-  vatPerProduct,
+  tenantId,
 }: Readonly<{
   c: SalesCopy;
   view: SideView;
-  /** RTV-135: the repair offers "read the VAT category again". */
-  vatPerProduct: boolean;
+  tenantId: string | null;
   repair: ReturnType<typeof usePostingRepair>;
   timeZone: string;
   /** Books › Links, when this person may open it; null hides the link (RT-1808). */
@@ -118,6 +117,9 @@ function SideBlock({
   const locale = useLocale();
   const [confirm, setConfirm] = useState(false);
   const [readVatAgain, setReadVatAgain] = useState(false);
+  const vatHint = useId();
+  // RTV-135: "read the VAT category again", asked for when a sale's confirmation opens.
+  const vat = useVatPerProduct(tenantId, confirm && view.side === "sale");
   const side = view.side === "sale" ? c.sideSale : c.sideReversal;
   if (view.kind !== "detail") {
     return (
@@ -128,7 +130,6 @@ function SideBlock({
     );
   }
   const busy = repair.pending === view.side;
-  const offerVat = vatPerProduct && view.side === "sale";
   return (
     <div className="d-sales-fail">
       <Note kind="crit">
@@ -171,25 +172,35 @@ function SideBlock({
           body={
             <>
               <p>{c.confirmBody}</p>
-              {offerVat ? (
+              {vat.state === "on" ? (
                 <>
                   <Check
                     label={t("postingRepair.vatAgain.label")}
+                    aria-describedby={vatHint}
                     checked={readVatAgain}
                     onChange={(e) => setReadVatAgain(e.target.checked)}
                   />
-                  <p className="d-muted">{t("postingRepair.vatAgain.hint")}</p>
+                  <p id={vatHint} className="d-muted">
+                    {t("postingRepair.vatAgain.hint")}
+                  </p>
                 </>
+              ) : null}
+              {vat.state === "unread" ? (
+                <Note kind="info">
+                  {t("postingRepair.vatAgain.unread")}{" "}
+                  <Button onClick={vat.retry}>{t("postingRepair.vatAgain.check")}</Button>
+                </Note>
               ) : null}
             </>
           }
+          confirmDisabled={vat.state === "checking"}
           confirmLabel={c.confirmYes}
           cancelLabel={c.confirmNo}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
             const ref = view.workItemRef as string;
             setConfirm(false);
-            void repair.confirm(view.side as PostingSide, ref, offerVat && readVatAgain);
+            void repair.confirm(view.side as PostingSide, ref, vat.state === "on" && readVatAgain);
           }}
         />
       ) : null}
@@ -376,7 +387,6 @@ function DetailBody({
   linksHref: string | null;
 }>) {
   const views = sys ? failureViews(detail) : [];
-  const vatPerProduct = useVatPerProduct(tenantId, views);
   return (
     <>
       {views.map((v) => (
@@ -387,7 +397,7 @@ function DetailBody({
           repair={repair}
           timeZone={detail.storeTimezone}
           linksHref={linksHref}
-          vatPerProduct={vatPerProduct}
+          tenantId={tenantId}
         />
       ))}
       <Outcome c={c} repair={repair} />

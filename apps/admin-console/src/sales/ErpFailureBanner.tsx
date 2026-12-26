@@ -33,7 +33,7 @@ import { erpStateKey } from "@/sales-core/saleLogic";
 import { type PostingRepairState, usePostingRepair } from "@/sales-core/usePostingRepair";
 import { useSaleScope } from "@/sales-core/useSales";
 import { useVatPerProduct } from "@/sales-core/useVatPerProduct";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 type DetailView = Extract<SideView, { kind: "detail" }>;
@@ -116,19 +116,26 @@ function Actions({
 function Confirmation({
   view,
   repair,
-  offerVat,
+  tenantId,
   onClose,
 }: Readonly<{
   view: DetailView;
   repair: PostingRepairState;
-  /** RTV-135: the repair offers "read the VAT category again". */
-  offerVat: boolean;
+  tenantId: string | null;
   onClose: () => void;
 }>) {
   const t = useT();
   const [readVatAgain, setReadVatAgain] = useState(false);
+  // RTV-135: "read the VAT category again", for a sale only.
+  const vat = useVatPerProduct(tenantId, view.side === "sale");
+  const offerVat = vat.state === "on";
+  const hint = useId();
+  const choice = useRef<HTMLInputElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => confirmButton.current?.focus(), []);
+  // The choice comes before the button, so Enter never sends past it.
+  useEffect(() => {
+    if (vat.state !== "checking") (choice.current ?? confirmButton.current)?.focus();
+  }, [vat.state]);
   const pending = repair.pending === view.side;
   const send = async () => {
     if (view.workItemRef) {
@@ -145,21 +152,34 @@ function Confirmation({
         <>
           <label className="surface__impact-review">
             <input
+              ref={choice}
               type="checkbox"
+              aria-describedby={hint}
               checked={readVatAgain}
               disabled={pending}
               onChange={(e) => setReadVatAgain(e.target.checked)}
             />
             {t("postingRepair.vatAgain.label")}
           </label>
-          <p className="content__sub">{t("postingRepair.vatAgain.hint")}</p>
+          <p id={hint} className="content__sub">
+            {t("postingRepair.vatAgain.hint")}
+          </p>
         </>
+      ) : null}
+      {vat.state === "unread" ? (
+        <p className="content__sub">
+          {t("postingRepair.vatAgain.unread")}{" "}
+          <button type="button" className="btn-ghost" onClick={vat.retry}>
+            {t("postingRepair.vatAgain.check")}
+          </button>
+        </p>
       ) : null}
       <div className="surface__confirm-actions">
         <GatedButton
           ref={confirmButton}
           className="btn-primary"
           busy={pending}
+          disabled={vat.state === "checking"}
           onClick={() => void send()}
         >
           {t("postingRepair.confirm.submit")}
@@ -205,12 +225,12 @@ function FailureDetail({
   role,
   repair,
   timeZone,
-  vatPerProduct,
+  tenantId,
 }: Readonly<{
   view: DetailView;
   role: string | null;
   repair: PostingRepairState;
-  vatPerProduct: boolean;
+  tenantId: string | null;
   timeZone: string;
 }>): React.JSX.Element {
   const t = useT();
@@ -240,12 +260,7 @@ function FailureDetail({
         }
       />
       {confirming && view.workItemRef ? (
-        <Confirmation
-          view={view}
-          repair={repair}
-          offerVat={vatPerProduct && view.side === "sale"}
-          onClose={close}
-        />
+        <Confirmation view={view} repair={repair} tenantId={tenantId} onClose={close} />
       ) : null}
       <Evidence view={view} timeZone={timeZone} />
     </>
@@ -305,7 +320,6 @@ export function ErpFailureBanner({
   const repair = usePostingRepair({ scope, saleRef: detail.summary.saleRef });
   const system = canSeeSystemDetail(role);
   const views = system ? failureViews(detail) : [];
-  const vatPerProduct = useVatPerProduct(scope.tenantId, views);
   if (!system) return null;
   if (views.length === 0 && !repair.outcome) return null;
   return (
@@ -318,7 +332,7 @@ export function ErpFailureBanner({
             role={role}
             repair={repair}
             timeZone={detail.storeTimezone}
-            vatPerProduct={vatPerProduct}
+            tenantId={scope.tenantId}
           />
         ) : (
           <StateOnly key={view.side} view={view} role={role} />

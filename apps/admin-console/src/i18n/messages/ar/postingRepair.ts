@@ -46,6 +46,9 @@ export const postingRepair = {
   "postingRepair.vatAgain.label": "أعِد قراءة فئة الضريبة لكل منتجات هذه العملية",
   "postingRepair.vatAgain.hint":
     "فعّله بعد تصحيح منتج كانت فئته خاطئة. بدونه تُقرأ من جديد فقط المنتجات التي بلا فئة صالحة.",
+  "postingRepair.vatAgain.unread":
+    "تعذّر التحقق من إمكانية إعادة قراءة فئات الضريبة لهذه العملية. إن كنت قد صحّحت فئة منتج، فتحقق مرة أخرى قبل الإرسال.",
+  "postingRepair.vatAgain.check": "تحقق مرة أخرى",
   "postingRepair.confirm.submit": "أعِد الإرسال",
   "postingRepair.sending": "جارٍ الإرسال…",
 

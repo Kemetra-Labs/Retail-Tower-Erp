@@ -364,11 +364,11 @@ describe("VAT per product on the Tax view (RTV-135)", () => {
     const opener = await screen.findByRole("button", { name: TURN_ON });
     expect(opener.getAttribute("aria-disabled")).toBeNull();
     expect(screen.queryByText("Product VAT categories")).toBeNull();
-    expect(screen.queryByText("Sales not posted yet")).toBeNull();
+    expect(screen.queryByText("Sales waiting to post")).toBeNull();
   });
 
   test("open products are counted, linked to their list, and hold the switch", async () => {
-    allowed = ["/settings", "/next/products"];
+    allowed = ["/settings", "/catalog/products"];
     api.consoleGetTenantVatSetting.mockResolvedValue(lines(3, 1));
     mount("/next/org/tax");
     const undecided = await screen.findByRole("link", { name: /3 products have no VAT category/ });

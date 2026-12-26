@@ -29,8 +29,9 @@ export function productsBlockVat(setting: TenantVatSetting): boolean {
 /** The open products, each count a link to their list when this person may open Products. */
 export function ProductsWithoutCategory({
   lines,
+  registered,
   linkProducts,
-}: Readonly<{ lines: LineTreatment; linkProducts: boolean }>) {
+}: Readonly<{ lines: LineTreatment; registered: boolean; linkProducts: boolean }>) {
   const t = useT();
   const open = PRODUCT_ROWS.filter(([field]) => lines.productsWithoutCategory[field] > 0);
   if (open.length === 0) return <p>{t("vatSetting.lines.productsReady")}</p>;
@@ -46,6 +47,7 @@ export function ProductsWithoutCategory({
           );
         })}
       </ul>
+      {registered ? null : <p>{t("vatSetting.lines.turnOnNote")}</p>}
       <p>{t("vatSetting.lines.storeNote")}</p>
     </>
   );

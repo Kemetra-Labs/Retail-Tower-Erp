@@ -19,6 +19,7 @@
 import { Banner } from "@/components/Banner";
 import { FormField } from "@/components/FormField";
 import { GatedButton } from "@/components/GatedButton";
+import { ProductsWithoutCategory, WaitingSales } from "@/components/LineTreatmentFacts";
 import { ListState } from "@/components/ListState";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
@@ -26,7 +27,6 @@ import { formatDateTime, useT } from "@/i18n";
 import type { TenantVatSetting } from "@/lib/vat-setting-queries";
 import { PeopleNames, PersonRef } from "@/people/PersonRef";
 import { useEffect, useRef, useState } from "react";
-import { ProductsWithoutCategory, WaitingSales } from "./LineTreatmentFacts";
 import { useVatSettingPublish, useVatSettingQuery } from "./useVatSetting";
 import {
   type PublishOutcome,
@@ -415,7 +415,13 @@ function SectionBody({ tenantId, view }: Readonly<{ tenantId: string; view: VatS
           <SettingDetail setting={read.setting} />
           {read.setting.lineTreatment ? (
             <>
-              <ProductsWithoutCategory lines={read.setting.lineTreatment} linkProducts />
+              <h3>{t("vatSetting.lines.products")}</h3>
+              <ProductsWithoutCategory
+                lines={read.setting.lineTreatment}
+                registered={read.setting.vatRegistered}
+                linkProducts
+              />
+              <h3>{t("vatSetting.lines.sales")}</h3>
               <WaitingSales lines={read.setting.lineTreatment} />
             </>
           ) : null}
