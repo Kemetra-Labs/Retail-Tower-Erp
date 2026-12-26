@@ -128,7 +128,7 @@ export namespace CashVariancePolicy {
              * Publish a new tenant default (Apply Now).
              * @description Appends a tenant-scope revision with the given value and `reason`. Roles `owner` / `tenant_admin`. A tenant may choose `none` (DR-3). The new default applies from each terminal's next cash-session open; where it is stricter than an active store override, it wins that store's resolution (the info description).
              *
-             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read.
+             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404`); (2) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (3) the body (`400 validation_error`); (4) under a lock on the tenant's policy scope, the currency (`422 policy_currency_unsupported`); (5) `expectedRevisionId` (`409 cash_variance_policy_changed_concurrently`); (6) write the revision and its `cash_variance_policy.changed` audit row in one transaction and answer `201` with the updated tenant read. Also needs access to every store (RTV-113); else the same 404 as a wrong role.
              */
             post: operations["consolePublishTenantCashVariancePolicy"];
             delete?: never;
@@ -5918,11 +5918,11 @@ export namespace PosSalesSaleHistory {
             SaleTenderView: {
                 amount: components["schemas"]["DecimalAmount"];
                 /**
-                 * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on.
+                 * @description `cash` - the till drawer. `card_external` - a standalone card terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a promotional voucher redeemed through `pos-payments/vouchers.yaml`, as recorded by `pos-sales/sales.yaml` `SaleTender`. It pays part of the sale at full price. A history or detail read returns it only for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on (default OFF), so no read carries one until that flag is turned on. RTV-170: `mobile_wallet` and `instapay` - paid from the customer's phone and recorded by the cashier, not checked with a provider; only on a sale captured while `POS_SALE_TRANSFER_TENDER_ENABLED` was on (default OFF).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
-                /** @description The short card-terminal reference for `card_external`; never card data. Null for `voucher`. */
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
+                /** @description The short card-terminal reference for `card_external`, or the last characters of the transfer's number for `mobile_wallet` and `instapay`; never card data. Null for `voucher`. */
                 reference: string | null;
                 sequence: number | null;
             };
@@ -6554,7 +6554,7 @@ export namespace PosSalesSales {
              *
              *     Audit: a recorded reversal emits the `sale.credit_reversed` audit event with the sale, the reversal, its kind, the actor's user id and role at recording, the store, the reason, the server time, the reversal total, the refundable amount, the refund tenders, the receivable adjustment (payer, amount and `adjustmentRef`), for a void and for a cash-paying return the approval evidence (approver, requester, approval id, policy version), and the `request_id` as the correlation id.
              *
-             *     Posting: the reversal and its allocation become a `reversal` work item on the ERPNext posting feed, in the same transaction. The payer's outstanding amount is corrected only through the governed Backend-Core → ERPNext-Connector → ERPNext flow (a credit note or receivable adjustment against the payer's Customer for the adjustment, a refund for `refundTenders`). The feed holds reversal work items of responsibility-bearing sales (RT-418) until RT-571 / RT-419 define that ERPNext shape; this contract does not lift that hold and changes no posting-feed field.
+             *     Posting: the reversal and its allocation become a `reversal` work item on the ERPNext posting feed, in the same transaction. The payer's outstanding amount is corrected only through the governed Backend-Core → ERPNext-Connector → ERPNext flow (a credit note or receivable adjustment against the payer's Customer for the adjustment, a refund for `refundTenders`). The feed holds reversal work items of responsibility-bearing sales (RT-418) until RT-571 / RT-419 define that ERPNext shape; this contract does not lift that hold and changes no posting-feed field. RTV-112 has since defined that shape (`erpnext-connector/posting-feed.yaml` 1.27.0-draft); the hold stays until it is switched on.
              */
             post: operations["recordCreditSaleReversal"];
             delete?: never;
@@ -7116,11 +7116,11 @@ export namespace PosSalesSales {
             CreditReversalRefundTender: {
                 amount: components["schemas"]["NonNegativeDecimalAmount"];
                 /**
-                 * @description The method of the sale tender this refund reverses. `card_external` is refunded on the standalone card terminal, never in cash. `voucher` (RT-1343 item 2, `void` only) mirrors a `voucher` sale tender: nothing is paid out; the void restores the voucher (its redemption is reversed and the voucher is `active` again, see `recordCreditSaleReversal`). Only `card_external` carries a `reference`: a `voucher` entry with one is a 400 (the schema keeps its RT-577 `if`/`then`, which names `cash` only).
+                 * @description The method of the sale tender this refund reverses. `card_external` is refunded on the standalone card terminal, never in cash. `voucher` (RT-1343 item 2, `void` only) mirrors a `voucher` sale tender: nothing is paid out; the void restores the voucher (its redemption is reversed and the voucher is `active` again, see `recordCreditSaleReversal`). `mobile_wallet` and `instapay` (RTV-170, `void` only) are paid back by a transfer outside the drawer. `cash` and `voucher` carry no `reference`: a `voucher` entry with one is a 400 (the schema keeps its RT-577 `if`/`then`, which names `cash` only).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
-                /** @description OPTIONAL, `card_external` only: the short reference the card terminal printed for the refund. NEVER a card number or any other card data. */
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
+                /** @description OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only: the short reference the card terminal printed for the refund, or the last characters of the refund transfer's number. NEVER a card number or any other card data. */
                 reference?: string;
                 /**
                  * Format: uuid
@@ -7261,7 +7261,7 @@ export namespace PosSalesSales {
                 offerId: string;
                 offerVersion: number;
             };
-            /** @description RT-577. The part of a credit-sale reversal that reduces what the payer owes instead of being paid out. A fact recorded with the reversal, NOT a receivable balance (ERPNext owns the A/R balance): it reaches the payer's ERPNext Customer only through the posting feed (Backend-Core → ERPNext-Connector → ERPNext), held until RT-571 / RT-419 define its shape. */
+            /** @description RT-577. The part of a credit-sale reversal that reduces what the payer owes instead of being paid out. A fact recorded with the reversal, NOT a receivable balance (ERPNext owns the A/R balance): it reaches the payer's ERPNext Customer only through the posting feed (Backend-Core → ERPNext-Connector → ERPNext), as `posting-feed.yaml` 1.27.0-draft (RTV-112) defines. */
             ReceivableAdjustment: {
                 /**
                  * Format: uuid
@@ -7801,10 +7801,10 @@ export namespace PosSalesSales {
             SaleTender: {
                 amount: components["schemas"]["NonNegativeDecimalAmount"];
                 /**
-                 * @description RT-10 D2 pilot methods. `cash` — the till drawer. `card_external` — a standalone card terminal (not integrated with the POS). RT-1114 (RT-1098 decision 4A): `voucher` — a promotional voucher redeemed through `pos-payments/vouchers.yaml`; it pays part of the sale at full price, carries `redemptionId`, and is accepted only while `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF, else 400).
+                 * @description RT-10 D2 pilot methods. `cash` — the till drawer. `card_external` — a standalone card terminal (not integrated with the POS). RT-1114 (RT-1098 decision 4A): `voucher` — a promotional voucher redeemed through `pos-payments/vouchers.yaml`; it pays part of the sale at full price, carries `redemptionId`, and is accepted only while `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF, else 400). RTV-170: `mobile_wallet` (a phone wallet) and `instapay`, which the customer paid from a phone and the cashier recorded; Retail Tower checks neither with a provider. Accepted only while `POS_SALE_TRANSFER_TENDER_ENABLED` is on (default OFF, else 400).
                  * @enum {string}
                  */
-                method: "cash" | "card_external" | "voucher";
+                method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
                 /**
                  * Format: uuid
                  * @description OPTIONAL (RT-1565, RT-285 F-1): who took this payment, the Backend-Core user id of a member of the tenant. Absent = the Transaction Operator (the default). NOT part of the payload hash, and not compared on a replay. Checked like `CaptureSaleLine.sellerUserId` (else 422 `sale_seller_refused`). On a read, present only when it was recorded.
@@ -7815,7 +7815,7 @@ export namespace PosSalesSales {
                  * @description RT-1114 — REQUIRED on a `voucher` tender and accepted on no other method (else 400): the `redemption_id` that `posRedeemVoucher` (`pos-payments/vouchers.yaml`) returned for this voucher. Unique within the sale (else 400); one redemption pays at most one tender, ever. On a first capture it must be un-reversed, of this tenant and store, and applied for exactly `amount` in the sale's currency, else 422 `sale_voucher_tender_invalid`. Part of the payload hash. Never a voucher code.
                  */
                 redemptionId?: string;
-                /** @description OPTIONAL, `card_external` only (else 400): the short reference the card terminal printed, as keyed by the cashier. NEVER a card number or any other card data. */
+                /** @description OPTIONAL, `card_external`, `mobile_wallet` and `instapay` only (else 400), as keyed by the cashier: the short reference the card terminal printed, or the last characters of the transfer's own number (RTV-170). NEVER a card number or any other card data, and never a phone number, an account or a payment address. */
                 reference?: string;
                 /** @description OPTIONAL (RT-359) — the line's 1-based position among the sale's tender lines, in the order they were applied. Unique within the sale. Gives a deterministic order to tenders that share a `method`. */
                 sequence?: number;
