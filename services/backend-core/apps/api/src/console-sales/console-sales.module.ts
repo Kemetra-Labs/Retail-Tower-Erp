@@ -7,7 +7,8 @@
  * and RT-1837: the per-cashier exception summary
  * (`console-cashier-exceptions.openapi.yaml`), and RTV-82: the unusual results
  * (`console-unusual-results.openapi.yaml`), and RTV-144: the cash differences per store
- * (`console-cash-differences.openapi.yaml`), and RTV-145: the sales change
+ * (`console-cash-differences.openapi.yaml`), and RTV-167: the sales by product
+ * (`console-sales-by-product.openapi.yaml`), and RTV-145: the sales change
  * (`console-sales-change.openapi.yaml`). Read only.
  *
  * Imports:
@@ -29,6 +30,8 @@ import { ConsoleCashierExceptionsController } from "./console-cashier-exceptions
 import { ConsoleCashierExceptionsService } from "./console-cashier-exceptions.service";
 import { ConsoleSalesChangeController } from "./console-sales-change.controller";
 import { ConsoleSalesChangeService } from "./console-sales-change.service";
+import { ConsoleSalesByProductController } from "./console-sales-by-product.controller";
+import { ConsoleSalesByProductService } from "./console-sales-by-product.service";
 import { ConsoleSalesByStoreController } from "./console-sales-by-store.controller";
 import { ConsoleSalesByStoreService } from "./console-sales-by-store.service";
 import { ConsoleSalesSummaryController } from "./console-sales-summary.controller";
@@ -45,6 +48,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleSalesController,
     ConsoleSalesSummaryController,
     ConsoleSalesByStoreController,
+    ConsoleSalesByProductController,
     ConsoleSalesChangeController,
     ConsoleCashierExceptionsController,
     ConsoleUnusualResultsController,
@@ -55,6 +59,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     ConsoleCashierExceptionsService,
     ConsoleSalesSummaryService,
     ConsoleSalesByStoreService,
+    ConsoleSalesByProductService,
     ConsoleSalesChangeService,
     ConsoleUnusualResultsService,
     ConsoleCashDifferencesService,

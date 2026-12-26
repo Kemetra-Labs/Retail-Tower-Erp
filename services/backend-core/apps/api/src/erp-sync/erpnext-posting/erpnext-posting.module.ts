@@ -36,6 +36,8 @@ import { ContextModule } from "../../context/context.module";
 import { ErpnextPostingController } from "./erpnext-posting.controller";
 import { ErpnextPostingService } from "./erpnext-posting.service";
 import { PostingFeedReporter } from "./posting-feed-reporter";
+import { WriteOffPostingActivationService } from "../write-off/write-off-posting-activation.service";
+import { WRITE_OFF_POSTING, WRITE_OFF_POSTING_DEFAULT } from "../write-off/write-off-posting.settings";
 
 /**
  * Wires the DP2 side of the 012 posting-feed contract. 015-US1-FEED adds the
@@ -47,7 +49,14 @@ import { PostingFeedReporter } from "./posting-feed-reporter";
 @Module({
   imports: [AuthModule, AuditModule, ContextModule],
   controllers: [ErpnextPostingController],
-  providers: [ErpnextPostingService, PostingFeedReporter],
+  // RTV-32: the write-off posting switch, which no route calls yet (`WRITE_OFF_POSTING` comes from TransferErpPortModule).
+  providers: [
+    ErpnextPostingService,
+    PostingFeedReporter,
+    // RTV-32: the tenant's write-off switch, which no route calls yet.
+    { provide: WRITE_OFF_POSTING, useValue: WRITE_OFF_POSTING_DEFAULT },
+    WriteOffPostingActivationService,
+  ],
   exports: [ErpnextPostingService],
 })
 export class ErpnextPostingModule {}

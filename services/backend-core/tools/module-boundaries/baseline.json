@@ -210,7 +210,6 @@
     "apps/api/src/console-sales/console-sales-summary.controller.ts -> apps/api/src/context/tenant-context.guard.ts": 1,
     "apps/api/src/console-sales/console-sales-summary.controller.ts -> apps/api/src/context/types.ts": 1,
     "apps/api/src/console-sales/console-sales-summary.projections.ts -> apps/api/src/sales/history/sale-history.projections.ts": 1,
-    "apps/api/src/console-sales/console-sales-summary.query.ts -> apps/api/src/sales/history/sale-history.query.ts": 1,
     "apps/api/src/console-sales/console-sales-summary.service.ts -> apps/api/src/context/membership.repository.ts": 1,
     "apps/api/src/console-sales/console-sales-summary.service.ts -> apps/api/src/context/operator-store-scope.ts": 1,
     "apps/api/src/console-sales/console-sales.controller.ts -> apps/api/src/audit/auditable.decorator.ts": 1,

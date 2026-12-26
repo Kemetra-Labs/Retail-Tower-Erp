@@ -57,7 +57,12 @@ const store = (over: Record<string, unknown> = {}, row: Record<string, unknown> 
 const ok = <T>(data: T) => ({ state: "ok", data }) as const;
 const closes = (...items: Record<string, unknown>[]) =>
   ok({
-    items: items.map((c) => ({ voidCashReported: true, voidCashToCheck: false, ...c })) as never,
+    items: items.map((c) => ({
+      deviceId: "d1",
+      voidCashReported: true,
+      voidCashToCheck: false,
+      ...c,
+    })) as never,
     more: false,
   });
 
@@ -177,11 +182,22 @@ describe("what a single day's figures can miss", () => {
     expect(line({ tills: quiet }, "cash").reasons).toContain("tillsUnheard");
   });
 
-  test("with more than one till, no count shows that every till counted", () => {
-    const two = tills(till(), till({ deviceId: "d2" }), till({ deviceId: "d3" }));
-    expect(line({ tills: two }, "shifts").reasons).toEqual(["tillsNotConfirmed"]);
+  test("each till in use needs its own counted close: shift count is set per till", () => {
+    const two = tills(till(), till({ deviceId: "d2", label: "Till 2" }));
+    expect(line({ tills: two }, "shifts").reasons).toEqual(["tillNotCounted"]);
     expect(line({ tills: two }, "cash").status).toBe("unknown");
+    const both = closes({}, { deviceId: "d2" });
+    expect(line({ tills: two, closes: both }, "shifts").status).toBe("done");
+    expect(line({ tills: two, closes: both }, "cash").status).toBe("done");
     expect(line({ tills: { state: "failed" } }, "shifts").status).toBe("unknown");
+    expect(line({ closes: { state: "failed" } }, "shifts").status).toBe("unknown");
+  });
+
+  test("a server that does not name the till cannot confirm two tills", () => {
+    const two = tills(till(), till({ deviceId: "d2" }));
+    const unnamed = closes({ deviceId: undefined });
+    expect(line({ tills: two, closes: unnamed }, "shifts").reasons).toEqual(["tillsNotConfirmed"]);
+    expect(line({ closes: unnamed }, "shifts").status).toBe("done");
   });
 
   test("a silent till leaves shifts and cash unknown", () => {

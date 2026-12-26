@@ -49,6 +49,7 @@ import type { SaleNumberAllocator } from './sale-number-allocator.js';
 import type { SaleAuditEmitter } from './audit-emitter.js';
 import type { ExternalMethod } from '../../shared/payments/types.js';
 import type { SalesTenderType, SaleFinalizationRefusalReason } from '../../shared/sales/types.js';
+import type { SalePricingContext } from '../../shared/sales/sale-line-pricing.js';
 import type { SaleLineSnapshot } from './freeze-line-discounts.js';
 import { findForbiddenKey } from '../audit/find-forbidden-key.js';
 import { redactTenderLine } from './redact-tender-line.js';
@@ -123,6 +124,8 @@ export interface FinalizeInput {
    * `line_subtotal_minor` stays gross.
    */
   lines: readonly SaleLineSnapshot[];
+  /** RTV-20 B5: present only when a line was priced from the price list. */
+  pricing_context?: SalePricingContext;
 }
 
 // ─── Result shapes ──────────────────────────────────────────────────────────
@@ -260,6 +263,8 @@ function saleRowFor(input: FinalizeInput, issued: IssuedSale): SaleRow {
     branch_name: input.branch_name,
     branch_address: input.branch_address,
     lines_json: JSON.stringify(input.lines),
+    pricing_context_json:
+      input.pricing_context === undefined ? null : JSON.stringify(input.pricing_context),
   };
 }
 

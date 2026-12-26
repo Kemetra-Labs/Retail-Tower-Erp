@@ -270,6 +270,33 @@ interface CaptureSaleLineWire {
   discount?: CaptureSaleLineDiscountWire;
   /** RT-1339 (`sales.yaml` 1.22.0-draft): only on a line that took part in an automatic offer; `lineAmount` is then the net. */
   promotion?: CaptureSaleLinePromotionWire;
+  /** RTV-20 B5: both only on a line priced from the price list. */
+  pricingProvenance?: PosSalesSales.components['schemas']['PricingProvenancePricing'];
+  pricingCapture?: PosSalesSales.components['schemas']['CaptureSaleLinePricingCapture'];
+}
+
+/** RTV-20 B5 (spec 043 §9.1): the segment's provenance as served, and when and how the till used it. */
+function pricingWire(
+  pricing: CaptureSalePayload['lines'][number]['pricing'],
+): Pick<CaptureSaleLineWire, 'pricingProvenance' | 'pricingCapture'> {
+  if (pricing === undefined) return {};
+  return {
+    pricingProvenance: {
+      origin: 'pricing',
+      sourceScope: pricing.sourceScope as 'book' | 'zone' | 'store',
+      priceEventId: pricing.priceEventId,
+      priceKind: pricing.priceKind as 'regular',
+      pricingRevision: pricing.pricingRevision,
+    },
+    pricingCapture: {
+      pricedAt: new Date(pricing.pricedAtMs).toISOString(),
+      timeBasisEpoch: pricing.timeBasisEpoch,
+      stale: pricing.stale,
+      clockState: pricing.clockState,
+      untrustedEpisode: pricing.untrustedEpisode,
+      pricedAtUpper: new Date(pricing.pricedAtUpperMs).toISOString(),
+    },
+  };
 }
 
 /**
@@ -354,6 +381,8 @@ interface CaptureSaleWireBody {
   receipt?: CaptureSaleReceiptWire;
   /** RT-1636 / RTV-24: only when the payload carries one (`deviceSeqToSend` decides it once). */
   deviceSeq?: number;
+  /** RTV-20 B5: only for a sale with a line priced from the price list. */
+  pricingContext?: NonNullable<CaptureSalePayload['pricingContext']>;
 }
 
 /** The DP-2 `CaptureSaleReceipt` wire shape (RT-537). `changeGiven` is an exact-decimal string. */
@@ -416,10 +445,12 @@ export function toWireBody(payload: CaptureSalePayload, currencyCode: string): C
       ...tenantProductRefFor(line.productRef),
       ...discountWire(line.discount, exponent),
       ...promotionWire(line.promotion, exponent),
+      ...pricingWire(line.pricing),
     })),
     ...(tenders === undefined ? {} : { tenders }),
     ...(receipt === undefined ? {} : { receipt }),
     ...(payload.deviceSeq === undefined ? {} : { deviceSeq: payload.deviceSeq }),
+    ...(payload.pricingContext === undefined ? {} : { pricingContext: payload.pricingContext }),
   };
 }
 

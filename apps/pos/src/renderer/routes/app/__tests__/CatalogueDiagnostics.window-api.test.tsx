@@ -44,4 +44,30 @@ describe('CatalogueDiagnostics — reads window.api', () => {
     expect(counts).toHaveBeenCalledTimes(1);
     expect(freshness).toHaveBeenCalledTimes(1);
   });
+
+  it('offers the support file when the preload has that bridge (RTV-168)', async () => {
+    const save = vi.fn(() => Promise.resolve({ kind: 'saved' as const }));
+    (window as unknown as { api: unknown }).api = {
+      pairing: { getStatus: vi.fn(() => Promise.resolve({ kind: 'unpaired' })) },
+      catalogue: {
+        counts: vi.fn(() => Promise.resolve({ kind: 'ok', products: 0, barcodes: 0 })),
+        freshness: vi.fn(() =>
+          Promise.resolve({ kind: 'ok', last_success_at: null, is_empty: true }),
+        ),
+        refresh: vi.fn(),
+        search: vi.fn(),
+      },
+      supportFile: { save },
+    };
+    render(
+      <MemoryRouter>
+        <CatalogueDiagnostics />
+      </MemoryRouter>,
+    );
+    screen.getByTestId('diagnostics-support-save').click();
+    await waitFor(() => {
+      expect(screen.getByTestId('diagnostics-support-status')).not.toBeEmptyDOMElement();
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
 });

@@ -78,6 +78,7 @@ import { reverseVoucherTendersOfVoidedSale } from "./sale-void-vouchers";
 import { findLinePricingViolation } from "./sale-line-pricing";
 import { DISCOUNT_SELECT_SQL, lineDiscountField, type DiscountRow, type SaleLineDiscountProjection } from "./sale-line-discount";
 import { planSalePromotions, writeSalePromotions, type PromotionPlan } from "./sale-promotions";
+import { writeSalePricingEvidence, type SalePricingEvidence } from "./sale-pricing-capture";
 import { writeSaleLinePricingProvenance } from "./sale-pricing-provenance";
 import {
   assertApproverEligible,
@@ -879,6 +880,7 @@ export async function captureSaleInTransaction(
     promotions,
     attribution,
     approverChecks: approvers.checks,
+    pricing: input.pricing,
   });
   // ONLY the created path emits: a replay returned above, so a
   // re-delivery does NOT double-emit.
@@ -996,6 +998,8 @@ async function insertCaptureRows(
     /** RT-1565: the checked sellers (per line) and receivers (per tender), in body order. */
     readonly attribution: ResolvedSaleAttribution;
     readonly approverChecks: DiscountApproverChecks["checks"];
+    /** RTV-20 B5: the till's pricing evidence, absent on paths that carry none. */
+    readonly pricing: SalePricingEvidence | undefined;
   },
 ): Promise<void> {
   const { saleId, tenantId, storeId, body, tenders, responsibilities, tracking, attribution } = sale;
@@ -1014,6 +1018,8 @@ async function insertCaptureRows(
   }
   // RT-1151 (RT-282 PR-07): each line's pricing provenance, verbatim, when the till sent one.
   await writeSaleLinePricingProvenance(client, { saleId, tenantId, storeId }, lineIds, body.lines);
+  // RTV-20 B5: what the till recorded about how it priced the sale, verbatim.
+  if (sale.pricing !== undefined) await writeSalePricingEvidence(client, { saleId, tenantId, storeId }, lineIds, sale.pricing);
   // RT-451 S3: the row-2 and row-3 findings, in the capture transaction.
   await writeSaleLineFindings(
     client,

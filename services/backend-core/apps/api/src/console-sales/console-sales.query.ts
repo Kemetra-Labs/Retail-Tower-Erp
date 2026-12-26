@@ -69,6 +69,33 @@ export function pageSizeSchema(max: number) {
     .pipe(z.number().int().min(1).max(max));
 }
 
+/** What such a read's cursor is bound to: the operation, tenant, store, range and page size. */
+export function storePeriodCursorShape<T extends string>(operation: T, pageSizeMax: number) {
+  return {
+    op: z.literal(operation),
+    tenant: z.string().regex(LOWER_UUID),
+    store: z.string().regex(LOWER_UUID).nullable(),
+    from: BusinessDateSchema,
+    to: BusinessDateSchema,
+    size: z.number().int().min(1).max(pageSizeMax),
+  };
+}
+
+/** The query of a per-period console read: one store or the scope, `from`..`to`, one keyset page. */
+export function storePeriodShape(pageSizeMax: number) {
+  return {
+    store_id: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
+    from: BusinessDateSchema,
+    to: BusinessDateSchema,
+    cursor: CursorTokenSchema.optional(),
+    page_size: pageSizeSchema(pageSizeMax).optional(),
+  };
+}
+
 /** `to >= from` and at most 31 business days (`to - from <= 30`); never truncated. */
 export function refineBusinessRange(q: { readonly from: string; readonly to: string }, ctx: z.RefinementCtx): void {
   const days = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / DAY_MS;

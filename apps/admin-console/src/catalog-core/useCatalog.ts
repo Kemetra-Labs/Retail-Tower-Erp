@@ -194,6 +194,9 @@ export interface CatalogCategoriesState {
   isLoading: boolean;
   /** The list could not be read: the filter keeps working without it. */
   failed: boolean;
+  /** RTV-165: what the failed read answered (the Categories view shows it). */
+  failure?: { kind: string; requestId?: string };
+  retry: () => void;
 }
 
 /** The tenant's flat category list, read once for the filter. */
@@ -210,5 +213,12 @@ export function useCatalogCategories(
         .then((data) => data.items ?? []),
     retry: false,
   });
-  return { categories: result.data ?? [], isLoading: result.isLoading, failed: result.isError };
+  const failure = errorOf(result.error);
+  return {
+    categories: result.data ?? [],
+    isLoading: result.isLoading,
+    failed: result.isError,
+    ...(failure ? { failure } : {}),
+    retry: () => void result.refetch(),
+  };
 }

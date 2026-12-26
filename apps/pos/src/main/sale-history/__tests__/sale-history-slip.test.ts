@@ -203,6 +203,16 @@ describe('RT-542 duplicateBands — marks', () => {
     expect(texts(plain).join('\n')).not.toContain('RETURNED');
   });
 
+  it('prints no website on a marked duplicate or a sale record (RTV-163)', () => {
+    const slips = [
+      duplicateBands(duplicate(), ctx({ marks: ['returned'] })),
+      saleRecordBands(ctx()),
+    ];
+    for (const slip of slips) {
+      expect(texts(slip).join('\n')).not.toMatch(/www\.|example\.test/);
+    }
+  });
+
   it('marks a returned duplicate and lists its returns, naming an unknown line as not recorded', () => {
     const returned = detail({
       returns: [

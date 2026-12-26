@@ -63,6 +63,7 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UnprocessableEntityException,
   UseGuards,
 } from "@nestjs/common";
 import type { Response } from "express";
@@ -309,6 +310,13 @@ export class ReconciliationController {
       // the browse surface (list/inspect), not to the response of an operation
       // the caller just performed.
       return toReviewQueueItem(result.row, true);
+    }
+
+    if (result.kind === "category_unavailable") {
+      throw new UnprocessableEntityException({
+        code: "category_unavailable",
+        message: "The category is not available.",
+      });
     }
 
     if (result.kind === "alias_conflict") {

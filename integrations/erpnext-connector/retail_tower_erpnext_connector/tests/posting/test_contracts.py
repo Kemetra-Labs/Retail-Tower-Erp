@@ -256,7 +256,7 @@ class TestSaleTenders:
 
 	@pytest.mark.parametrize("method", ["mobile_wallet", "instapay"])
 	def test_wallet_and_instapay_parse_with_an_optional_reference(self, method):
-		# RTV-170 (posting-feed 1.29.0-draft): paid from the customer's phone, recorded by the cashier.
+		# RTV-170 (posting-feed 1.30.0-draft): paid from the customer's phone, recorded by the cashier.
 		wi = c.PostingWorkItem.from_wire(
 			self._with_tenders(
 				[

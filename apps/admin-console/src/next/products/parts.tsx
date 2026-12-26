@@ -22,6 +22,22 @@ export function Price({
   );
 }
 
+/** A row's price cell; a price the server did not send is said to be not known. */
+export function PriceCell({
+  c,
+  price,
+}: Readonly<{ c: ProductsCopy; price: { known: boolean; money: CatalogMoney | null } }>) {
+  return (
+    <td className="r d-prod-price">
+      {price.known ? (
+        <Price c={c} money={price.money} />
+      ) : (
+        <span className="d-muted">{c.notKnown}</span>
+      )}
+    </td>
+  );
+}
+
 const STATUS_KIND: Record<string, PillKind> = { active: "ok", inactive: "warn", retired: "info" };
 
 export function StatusPill({

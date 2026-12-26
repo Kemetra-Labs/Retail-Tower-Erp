@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/printer/types';
 import { Dialog } from '../foundation/Dialog';
 import { Notice } from '../foundation/Notice';
+import { DrawerSection } from './DrawerSection';
 import {
   PRINTER_COPY,
   printerLabel,
@@ -228,6 +229,7 @@ export function PrinterPanel({
           </Notice>
         )}
       </div>
+      {bridge !== undefined && <DrawerSection bridge={bridge} beforeTest={save} />}
       <div className="v5-printer-actions">
         <button
           ref={closeRef}

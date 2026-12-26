@@ -4,14 +4,15 @@
  *
  * Order. Each row is sorted by the time its document carries in ERPNext, as a local date and time of its branch:
  *   - a sale by its business date and time of sale; a refund or void by its own time;
- *   - a stock count by the moment it was cut; a departure or an arrival by the time frozen on that step;
+ *   - a stock count by the moment it was cut; a departure or an arrival by the time frozen on that step; a hand
+ *     write-off (RTV-32) by its own time;
  *   - a receipt, supplier bill, return or payment by its date, at the time it was recorded when that is the same day,
  *     else at the end of the day (the Connector's rule, `purchase_flow.posting_stamp`).
  * A document never sorts before the one it names (a return before its sale, a bill before its receipt). With equal
  * times the named one goes first, then stock coming in, then the old order.
  *
  * Waits. ERPNext refuses a sale of a product the branch never held ("no cost"), whatever another branch holds. So for
- * a branch and product the opening did not cover, every waiting sale, stock count and departure waits
+ * a branch and product the opening did not cover, every waiting sale, stock count, departure and write-off waits
  * (`erpnext_posting_waits`) for the first waiting receipt, direct supplier bill or arrival that brings it in. An
  * arrival that has no posting row yet (its departure is not confirmed) is stood for by its departure, and the wait moves
  * to the arrival when that is confirmed (`moveWaitsToArrivals`). Departures that would wait for each other do not.
@@ -104,6 +105,7 @@ const KEYS_CTE = `
            COALESCE(sale.ts, reversal.ts, receipt.ts, invoice.ts, ret.ts, payment.ts,
                     leg.posting_datetime::timestamptz AT TIME ZONE w.zone,
                     w.count_posting_datetime::timestamptz AT TIME ZONE w.zone,
+                    wo.occurred_at AT TIME ZONE w.zone,
                     w.created_at AT TIME ZONE w.zone) AS ts,
            CASE w.kind WHEN 'reversal' THEN 1 WHEN 'purchase_return' THEN 2 WHEN 'supplier_payment' THEN 3
                        WHEN 'purchase_invoice' THEN (invoice.basis = 'receipts')::int ELSE 0 END AS depth,
@@ -117,6 +119,7 @@ const KEYS_CTE = `
       LEFT JOIN ret ON ret.id = w.id
       LEFT JOIN payment ON payment.id = w.id
       LEFT JOIN transfer_postings leg ON leg.intent_id = w.id
+      LEFT JOIN write_off_postings wo ON wo.intent_id = w.id
   )`;
 
 /**
@@ -187,6 +190,10 @@ const RELEASE_SQL = `
     SELECT k.id, k.kind, k.store_id, l.erpnext_item_ref
       FROM k JOIN count_posting_lines l ON l.intent_id = k.id
      WHERE k.kind = 'inventory_count'
+    UNION ALL
+    SELECT k.id, k.kind, k.store_id, wo.erpnext_item_ref
+      FROM k JOIN write_off_postings wo ON wo.intent_id = k.id
+     WHERE k.kind = 'stock_write_off'
   ),
   waits AS (
     SELECT DISTINCT needs.id, needs.kind, first.id AS waits_for,

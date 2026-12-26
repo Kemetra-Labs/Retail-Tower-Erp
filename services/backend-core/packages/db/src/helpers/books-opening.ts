@@ -106,6 +106,8 @@ const HISTORY_SQL = `
            WHEN 'transfer_dispatch' THEN dispatch.business_date
            WHEN 'transfer_receive' THEN dispatch.business_date
            WHEN 'inventory_count' THEN store_business_date(p.store_id, p.count_posting_datetime::timestamptz)
+           WHEN 'stock_write_off' THEN (SELECT store_business_date(m.store_id, m.occurred_at)
+                                          FROM stock_movements m WHERE m.id = p.source_ref_id)
          END < start.start_date`;
 
 /** A posting row this call closed. */

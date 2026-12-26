@@ -5,6 +5,7 @@ const SALES_KEYS = new Set([
   "sales",
   "sales-summary",
   "sales-by-store",
+  "sales-by-product",
   "vouchers",
   "payer-accounts",
   "offers",

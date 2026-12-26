@@ -423,6 +423,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ConsoleSalesChange",
     path: "services/backend-core/packages/contracts/openapi/console-sales-change.openapi.yaml",
   },
+  // What was sold by product, with totals by payment type (RTV-167):
+  // `consoleGetSalesByProduct`. Read-only consumption; no YAML authored here.
+  {
+    name: "ConsoleSalesByProduct",
+    path: "services/backend-core/packages/contracts/openapi/console-sales-by-product.openapi.yaml",
+  },
   // Unusual results (RTV-82): the stores whose last full day is out of pattern,
   // for Today. `consoleListUnusualResults`, read-only.
   {

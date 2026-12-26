@@ -34,6 +34,7 @@ import { wasTenantMemberAt } from "../../memberships";
 import { claimedTimeAfterAuthorizationBoundary } from "../../pos-cashier-admissions";
 import { captureSchema } from "../dto/capture-sale-request.pipe";
 import { splitSaleAttribution } from "../sale-attribution";
+import { splitSalePricingEvidence } from "../sale-pricing-capture";
 import { SaleNotFoundError } from "../sale-errors";
 import { toCaptureHttpError } from "../sales.controller";
 import {
@@ -113,7 +114,8 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
     ...withAttribution
   } = parsed.data;
   // RT-1565: sellers and receivers are stored but not hashed, exactly as on the till's captureSale.
-  const { body: saleBody, attribution } = splitSaleAttribution(withAttribution);
+  const { body: attributed, attribution } = splitSaleAttribution(withAttribution);
+  const { body: saleBody, pricing } = splitSalePricingEvidence(attributed);
   if (saleBody.sourceSystem !== item.source_system || saleBody.externalId !== item.external_id) return REFUSE_VALIDATION;
 
   // Under the savepoint from the start: a body value Postgres refuses (a date out of range, say) in the
@@ -148,6 +150,7 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
         ...(safetySyncedAt === undefined ? {} : { safetySyncedAt }),
       },
       attribution,
+      pricing,
       // 0161: without a named cashier the recorded operator is the repairer, not who applied the discount.
       tillOperatorUnknown: operatorUserId === undefined,
     }, erp);

@@ -52,13 +52,9 @@ export interface ReceiptRenderOutput {
   html: string;
 }
 
-const DEFAULT_RECEIPT_WEBSITE = 'www.example.test';
-
+/** The website under the thank-you line; empty (print nothing) unless the till sets one. */
 function receiptWebsite(): string {
-  const configured = process.env['POS_PULSE_RECEIPT_WEBSITE'];
-  return typeof configured === 'string' && configured.trim().length > 0
-    ? configured.trim()
-    : DEFAULT_RECEIPT_WEBSITE;
+  return process.env['POS_PULSE_RECEIPT_WEBSITE']?.trim() ?? '';
 }
 
 // ── Intermediate representation ──────────────────────────────────────────────
@@ -188,7 +184,8 @@ function compose(payload: ReceiptPayload): Band[] {
   // Closing band.
   rule('=');
   text('شكرًا لتعاملكم معنا — Thank you', 'center');
-  value(receiptWebsite(), 'center');
+  const website = receiptWebsite();
+  if (website !== '') value(website, 'center');
   rule('=');
 
   return bands;

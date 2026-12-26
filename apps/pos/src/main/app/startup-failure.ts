@@ -89,8 +89,25 @@ export function classifyStartupFailure(
 
 /** The slice of Electron's `dialog` a refusal needs (a fake in tests). */
 export interface RefusalDialog {
-  showMessageBox(options: { type: 'error'; title: string; message: string }): Promise<unknown>;
+  showMessageBox(options: {
+    type: 'error' | 'info';
+    title: string;
+    message: string;
+    buttons?: string[];
+    cancelId?: number;
+    defaultId?: number;
+  }): Promise<unknown>;
 }
+
+/** RTV-168: the start-failure screen's second button, and what it says after. */
+const CLOSE_BUTTON = 'إغلاق';
+const SAVE_BUTTON = 'حفظ ملف الدعم';
+const SAVE_MESSAGES: Readonly<Record<string, string>> = {
+  saved: 'تم حفظ ملف الدعم.',
+  disk_full: 'لم يُحفظ الملف: لا توجد مساحة كافية على القرص.',
+  not_writable: 'لم يُحفظ الملف: لا يمكن الكتابة في هذا المكان.',
+  failed: 'تعذّر حفظ ملف الدعم.',
+};
 
 /** The slice of Electron's `app` a refusal needs. */
 interface RefusalApp {
@@ -100,13 +117,28 @@ interface RefusalApp {
 export interface RefusalDeps {
   app: RefusalApp;
   dialog: RefusalDialog;
+  /** RTV-168: writes the support file for this failure; absent = no button. */
+  saveSupportFile?: (failure: string) => Promise<{ kind: string; reason?: string }>;
 }
 
-/** Show `refusal` in an error dialog, then exit 1 once it closes (or fails). */
-export function showRefusalAndExit(refusal: StartupRefusal, deps: RefusalDeps): void {
+/**
+ * Show `refusal` in an error dialog, then exit 1 once it closes (or fails). With
+ * `saveSupportFile`, the dialog offers the support file first; `failure` is the
+ * machine label written into it.
+ */
+export function showRefusalAndExit(
+  refusal: StartupRefusal,
+  deps: RefusalDeps,
+  failure = 'startup_refused',
+): void {
   const exitRefused = (): void => {
     deps.app.exit(1);
   };
+  const save = deps.saveSupportFile;
+  if (save !== undefined) {
+    void offerSupportFile(refusal, deps.dialog, () => save(failure)).finally(exitRefused);
+    return;
+  }
   try {
     void deps.dialog
       .showMessageBox({ type: 'error', title: refusal.title, message: refusal.body })
@@ -144,8 +176,12 @@ export function refuseFatalStartup(err: unknown, deps: FatalStartupDeps): void {
   }
 
   let refusal: StartupRefusal;
+  let failureLabel: string;
   try {
     const failure = classifyStartupFailure(err);
+    failureLabel = failure.code
+      ? `${failure.failureClass} (${failure.code})`
+      : failure.failureClass;
     bestEffort(() => {
       logError('[pos-pulse] startup refused:', failure);
     });
@@ -154,7 +190,33 @@ export function refuseFatalStartup(err: unknown, deps: FatalStartupDeps): void {
     deps.app.exit(1);
     return;
   }
-  showRefusalAndExit(refusal, deps);
+  showRefusalAndExit(refusal, deps, failureLabel);
+}
+
+/** The refusal with «Save support file», then one line saying how the save went. */
+async function offerSupportFile(
+  refusal: StartupRefusal,
+  dialog: RefusalDialog,
+  save: () => Promise<{ kind: string; reason?: string }>,
+): Promise<void> {
+  try {
+    const answer = (await dialog.showMessageBox({
+      type: 'error',
+      title: refusal.title,
+      message: refusal.body,
+      buttons: [CLOSE_BUTTON, SAVE_BUTTON],
+      cancelId: 0,
+      defaultId: 0,
+    })) as { response?: number } | undefined;
+    if (answer?.response !== 1) return;
+    const result = await save();
+    const message = SAVE_MESSAGES[result.reason ?? result.kind];
+    if (message !== undefined) {
+      await dialog.showMessageBox({ type: 'info', title: refusal.title, message });
+    }
+  } catch {
+    // The exit that follows is what matters.
+  }
 }
 
 function bestEffort(step: () => void): void {
