@@ -33,3 +33,11 @@ export {
   type StoreSalesFactRow,
   type StoreSalesLineRow,
 } from "./store-sales-change";
+
+// RTV-167: the console sales by product and payment type.
+export {
+  readSalesByProduct,
+  type ProductSalesMoneyRow,
+  type ProductSalesPosition,
+  type ProductSalesRow,
+} from "./sales-by-product";

@@ -19,13 +19,11 @@
 import { z } from "zod";
 
 import { InvalidCursorError, decodeOpaque, encodeOpaque } from "../common/cursor/opaque-cursor";
-import { isCalendarDate } from "../sales/history/sale-history.query";
 import {
-  BusinessDateSchema,
-  CursorTokenSchema,
   LOWER_UUID,
-  pageSizeSchema,
   refineBusinessRange,
+  storePeriodCursorShape,
+  storePeriodShape,
 } from "./console-sales.query";
 
 export const SUMMARY_PAGE_SIZE_DEFAULT = 50;
@@ -34,17 +32,7 @@ export const SUMMARY_PAGE_SIZE_MAX = 50;
 const DAY_MS = 86_400_000;
 
 export const ConsoleSalesSummaryQuerySchema = z
-  .object({
-    store_id: z
-      .string()
-      .uuid()
-      .transform((id) => id.toLowerCase())
-      .optional(),
-    from: BusinessDateSchema,
-    to: BusinessDateSchema,
-    cursor: CursorTokenSchema.optional(),
-    page_size: pageSizeSchema(SUMMARY_PAGE_SIZE_MAX).optional(),
-  })
+  .object(storePeriodShape(SUMMARY_PAGE_SIZE_MAX))
   .strict()
   .superRefine(refineBusinessRange);
 
@@ -75,12 +63,7 @@ const OPERATION = "console_sales_summary";
 
 const CursorPayload = z
   .object({
-    op: z.literal(OPERATION),
-    tenant: z.string().regex(LOWER_UUID),
-    store: z.string().regex(LOWER_UUID).nullable(),
-    from: z.string().refine(isCalendarDate),
-    to: z.string().refine(isCalendarDate),
-    size: z.number().int().min(1).max(SUMMARY_PAGE_SIZE_MAX),
+    ...storePeriodCursorShape(OPERATION, SUMMARY_PAGE_SIZE_MAX),
     after: z.string().regex(LOWER_UUID),
   })
   .strict();
