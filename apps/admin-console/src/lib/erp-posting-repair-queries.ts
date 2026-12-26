@@ -6,7 +6,7 @@
  * `consoleGetSale.erpPostingFailure` returns.
  *
  * Boundary: Backend-Core only, never ERPNext. `x-idempotency: required`: the
- * caller owns the key. The body is `{}`: `note` is discarded server-side and is
+ * caller owns the key. The body is `{}`, or RTV-135's `readVatTreatmentAgain` alone: `note` is discarded server-side and is
  * a PII risk (RT-977 §5). Same `{ status, data?, error? }` shape as
  * `src/lib/sale-sync-ops-queries.ts`, plus the `Retry-After` seconds of a 429
  * and of the undeclared 425 `idempotency_in_progress` (RT-977 §2.4, §10).
@@ -46,12 +46,13 @@ function waitsFor(response: Response): number | undefined {
 export async function repairPosting(
   workItemRef: string,
   idempotencyKey: string,
+  readVatTreatmentAgain = false,
 ): Promise<PostingRepairResult> {
   const { data, error, response } = await apiClient.POST(
     "/api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair",
     {
       params: { path: { workItemRef }, header: { "Idempotency-Key": idempotencyKey } },
-      body: {},
+      body: readVatTreatmentAgain ? { readVatTreatmentAgain } : {},
     },
   );
   return { status: response.status, data, error, retryAfter: waitsFor(response) };

@@ -36,6 +36,12 @@ export const postingRepair: MessagesOf<typeof ar> = {
     "Send this sale to ERPNext again? Retail Tower checks the cause again. If it is fixed, ERPNext receives the sale once; it is never posted twice.",
   "postingRepair.confirm.reversal":
     "Send the void reversal of this sale to ERPNext again? Retail Tower checks the cause again. If it is fixed, ERPNext receives the reversal once; it is never posted twice.",
+  "postingRepair.vatAgain.label": "Read the VAT category of every product on this sale again",
+  "postingRepair.vatAgain.hint":
+    "Tick it after correcting a product that had the wrong category. Otherwise only the products without a usable category are read again.",
+  "postingRepair.vatAgain.unread":
+    "Could not check whether the VAT categories of this sale can be read again. If you corrected a product's category, check again before sending.",
+  "postingRepair.vatAgain.check": "Check again",
   "postingRepair.confirm.submit": "Send again",
   "postingRepair.sending": "Sending…",
 

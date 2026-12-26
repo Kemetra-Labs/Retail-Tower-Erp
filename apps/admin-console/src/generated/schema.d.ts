@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 725050b604347c2f407e971b24eb8b40b278569a
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 67e18b841f31c3e4e43773a6a3994bf7c08a0ada
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -4107,26 +4107,6 @@ export namespace ErpnextReconciliationSchema {
       patch?: never;
       trace?: never;
     };
-    "/api/v1/catalog/erpnext-reconciliation/postings/expired-held": {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      /**
-       * List the sales held from ERPNext because a batch was expired.
-       * @description RTV-118. The tenant's `pending` sale postings whose current resolution has a line held as `expired`, oldest first, limited to the caller's store scope (as `listPostingBacklog`; an out-of-scope `storeId` is an empty page). These are not dead-letters and are not in the backlog. A released sale leaves the list. Roles: owner and tenant_admin; releasing (`reResolvePosting`) is the owner's.
-       */
-      get: operations["listExpiredHeldPostings"];
-      put?: never;
-      post?: never;
-      delete?: never;
-      options?: never;
-      head?: never;
-      patch?: never;
-      trace?: never;
-    };
     "/api/v1/catalog/erpnext-reconciliation/postings/{workItemRef}/repair": {
       parameters: {
         query?: never;
@@ -4158,8 +4138,7 @@ export namespace ErpnextReconciliationSchema {
       put?: never;
       /**
        * Re-resolve a pending posting intent from the current mappings.
-       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated.
-       *     RTV-118: for a sale held because its batch was expired, this is the owner's release. It succeeds only when every such line's batch was not expired on the sale's business date by the Retail Tower expiry date AND by the date ERPNext last reported (a batch without a date passes only for a product that does not require one), and tracked selling is on. Otherwise 409 with the reason and nothing is written. Credit notes of the sale that have not posted do not block it; they are re-resolved from the released version and offered after the sale. `Idempotency-Key` REQUIRED.
+       * @description RT-333. ERP Integration baseline: an incorrect mapping discovered BEFORE any ERP side effect may be fixed by an explicit, audited re-resolution that creates a new resolution version and a controlled retry. The operator corrects the item / warehouse mapping first, then calls this: DP2 writes resolution version n+1 (`resolved_by = operator`) from the CURRENT mappings, points the intent at it and re-heads it with a fresh retry budget, with an `audit_events` row in the same transaction. Only a `pending` intent can be re-resolved: a `posted` row has an ERP side effect (reconciliation, never a remap) and a dead-letter goes through `repairPosting`. A reversal is never re-resolved (it must credit exactly what its sale posted), nor is a sale that already has a reversal intent. A connector post that raced the re-resolution acks the superseded `resolutionVersion` and is recorded `reconciliation_required`, never `posted`, and its failed / rejected ack changes nothing (012 1.6.0-draft). The 008 sale fact is NEVER mutated. `Idempotency-Key` REQUIRED.
        */
       post: operations["reResolvePosting"];
       delete?: never;
@@ -4292,51 +4271,6 @@ export namespace ErpnextReconciliationSchema {
   export type webhooks = Record<string, never>;
   export interface components {
     schemas: {
-      ExpiredHeldPostingPage: {
-        items: components["schemas"]["ExpiredHeldPosting"][];
-        nextCursor: string | null;
-      };
-      ExpiredHeldPosting: {
-        /**
-         * Format: uuid
-         * @description Pass to `reResolvePosting` when `nextStep` is `release`.
-         */
-        workItemRef: string;
-        /** Format: uuid */
-        saleRef: string;
-        /** Format: uuid */
-        storeId: string;
-        sourceSystem: string;
-        externalId: string;
-        /**
-         * @description The earliest step any line still needs. `await_erpnext_date`: no stock run has reported the batch's date. `correct_in_erpnext`: ERPNext's date has it expired on the sale date. `correct_in_retail_tower`: only Retail Tower's date does. `await_batch_link`: the dates are right, but a line's batch has no ERPNext Batch yet. `release`: the owner can release the sale. A batch that really was expired stays held and is settled by hand in ERPNext.
-         * @enum {string}
-         */
-        nextStep: "await_erpnext_date" | "correct_in_erpnext" | "correct_in_retail_tower" | "await_batch_link" | "release";
-        lines: components["schemas"]["ExpiredHeldLine"][];
-      };
-      ExpiredHeldLine: {
-        /** Format: uuid */
-        saleLineRef: string;
-        productName: string;
-        batchCode: string;
-        /**
-         * Format: date
-         * @description The sale's business date, the one expiry is judged on.
-         */
-        businessDate: string;
-        /**
-         * Format: date
-         * @description The batch's expiry date in Retail Tower now.
-         */
-        expiryDate: string | null;
-        /**
-         * Format: date
-         * @description The date ERPNext last reported (null with `erpnextExpiryKnown` true means it has none).
-         */
-        erpnextExpiryDate: string | null;
-        erpnextExpiryKnown: boolean;
-      };
       /** @description One 015 `permanently_rejected` posting dead-letter, projected (§IV) — NOT a raw DB row, NOT a stored 017 row (read in place over `erpnext_posting_status`). NO money field (the sale's amounts live on the 008 fact, not surfaced here). */
       PostingBacklogItem: {
         /**
@@ -4385,9 +4319,12 @@ export namespace ErpnextReconciliationSchema {
         /** @description Opaque continuation token; null on the last page. */
         nextCursor: string | null;
       };
+      /** @description RTV-133. A sale's new resolution version keeps a line's VAT category when it can be posted (`standard`, `zero_rated`, `exempt`) and reads the others again. `true` reads every line again, for a line recorded with a wrong one; the audit row says so. Absent is `false`. No effect on a reversal, which copies its sale, nor on a document that is not a sale. */
+      ReadVatTreatmentAgain: boolean;
       /** @description Posting-repair command. Strict (§XII): tenant + actor are server-resolved from the session and MUST NOT appear here. `note` is an optional operator annotation (no PII). */
       RepairPostingRequest: {
         note?: string | null;
+        readVatTreatmentAgain?: components["schemas"]["ReadVatTreatmentAgain"];
       };
       /** @description Stock-mismatch repair command. Strict (§XII). `repairKind` selects the action for the result's class; `note` is an optional operator annotation. */
       RepairStockRequest: {
@@ -4401,6 +4338,7 @@ export namespace ErpnextReconciliationSchema {
       /** @description Re-resolution command (RT-333). Strict (§XII): tenant + actor are server-resolved from the session and MUST NOT appear here. `note` is an optional operator annotation (no PII). */
       ReResolvePostingRequest: {
         note?: string | null;
+        readVatTreatmentAgain?: components["schemas"]["ReadVatTreatmentAgain"];
       };
       /** @description Stock-run trigger. Strict (§XII): tenant + actor are server-resolved; `kind`/`trigger` are server-set (`stock` / `on_demand`). Only the target store is supplied. */
       TriggerRunRequest: {
@@ -4648,7 +4586,7 @@ export namespace ErpnextReconciliationSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). For a sale held as expired (RTV-118): `batch_expired_in_erpnext`, `batch_expired_in_retail_tower`, `erpnext_batch_expiry_unknown`, `expired_release_owner_only`, `batch_not_linked_to_erpnext` or `tracked_selling_off`. `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
+      /** @description `not_re_resolvable` (409) — the intent is not `pending`, is a reversal or a sale that already has a reversal intent, or the current mappings do not resolve it or resolve it to the refs already frozen (nothing is written; the intent keeps its resolution version). `idempotency_key_conflict` (409) — the same `Idempotency-Key` reused with a DIFFERENT body. */
       NotReResolvable: {
         headers: {
           [name: string]: unknown;
@@ -4736,37 +4674,6 @@ export namespace ErpnextReconciliationSchema {
         };
         400: components["responses"]["ValidationFailure"];
         401: components["responses"]["Unauthorized"];
-        429: components["responses"]["TooManyRequests"];
-      };
-    };
-    listExpiredHeldPostings: {
-      parameters: {
-        query?: {
-          /** @description Opaque pagination cursor from a prior page's `nextCursor`. Omit to start. The posting backlog's cursor is a numeric token (1–18 digits); anything else is a 400 `validation_error`. */
-          cursor?: components["parameters"]["Cursor"];
-          /** @description Maximum items per page (the 009 500/req ceiling). */
-          limit?: components["parameters"]["Limit"];
-          /** @description Optional store filter (within the session tenant scope). */
-          storeId?: components["parameters"]["StoreFilter"];
-        };
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description A page of held sales. */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["ExpiredHeldPostingPage"];
-          };
-        };
-        400: components["responses"]["ValidationFailure"];
-        401: components["responses"]["Unauthorized"];
-        404: components["responses"]["NotFound"];
         429: components["responses"]["TooManyRequests"];
       };
     };
@@ -33826,7 +33733,7 @@ export namespace TenantVatSettingSchema {
        * Turn the VAT registration switch on or off (owner only).
        * @description Appends a revision with the given value and `reason`, and carries it to the ERP site. Role `owner` only.
        *
-       *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404` for a role outside `owner` and `tenant_admin`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`; `accountantConfirmed` must be `true`); (5) under a lock on the tenant's setting, `expectedRevisionId` (`409 vat_setting_changed_concurrently`), then the value (`422 vat_setting_unchanged`); (6) in one transaction: write the revision, and its `tenant_vat_setting.changed` audit row; answer `201` with the updated read, whose `apply.status` is `pending` (or `not_provisioned`). When the tenant has a provisioned site, the provisioning feed then creates its `tenant.vat.apply` request (which supersedes an open one) before its next pull, once the VAT apply is switched on (`provisioning-feed.yaml`, "VAT switch").
+       *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404` for a role outside `owner` and `tenant_admin`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`; `accountantConfirmed` must be `true`); (5) under a lock on the tenant's setting, `expectedRevisionId` (`409 vat_setting_changed_concurrently`), then the value (`422 vat_setting_unchanged`), then, when turning it on while VAT per product is on, the products (`409 vat_products_without_category`); (6) in one transaction: write the revision, and its `tenant_vat_setting.changed` audit row; answer `201` with the updated read, whose `apply.status` is `pending` (or `not_provisioned`). When the tenant has a provisioned site, the provisioning feed then creates its `tenant.vat.apply` request (which supersedes an open one) before its next pull, once the VAT apply is switched on (`provisioning-feed.yaml`, "VAT switch").
        */
       post: operations["consolePublishTenantVatSetting"];
       delete?: never;
@@ -33890,6 +33797,26 @@ export namespace TenantVatSettingSchema {
         /** @description The latest revision, or `null` when the tenant never changed the switch. */
         latestRevision: components["schemas"]["TenantVatSettingRevision"] | null;
         apply: components["schemas"]["VatApply"];
+        lineTreatment?: components["schemas"]["LineTreatmentReadiness"];
+      };
+      /** @description RTV-133. What is still open for VAT per product. Present only while the deployment has it on. */
+      LineTreatmentReadiness: {
+        /** @description Active products of the branches that are not deleted, by why their category cannot be posted. A product can count in both, through two branches. Turning the switch on needs both at 0. */
+        productsWithoutCategory: {
+          undecided: number;
+          /** @description The category is `other`, another rate or schedule tax, which is not supported yet. */
+          otherRate: number;
+        };
+        /** @description Sales not posted to ERPNext yet and not refused. The ones that post after a change of the switch follow it. A sale dated before the books start is not sent, and a held credit sale is sent only once its hold is lifted. A sale can count under more than one reason. They never block. */
+        waitingSales: {
+          total: number;
+          /** @description A line has no recorded VAT category that can be posted. */
+          needCategory: number;
+          /** @description Dated before the day the tenant's books start, so it is not sent. */
+          beforeBooksStart: number;
+          /** @description A credit sale that is held and not offered to the Connector. */
+          creditHeld: number;
+        };
       };
       /** @description A keyset page of revisions, newest first. */
       TenantVatSettingRevisionPage: {
@@ -33979,7 +33906,7 @@ export namespace TenantVatSettingSchema {
           "application/json": components["schemas"]["Error"];
         };
       };
-      /** @description 409, `error.code` one of: `vat_setting_changed_concurrently` (`expectedRevisionId` is not the latest revision; reload and retry); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+      /** @description 409, `error.code` one of: `vat_setting_changed_concurrently` (`expectedRevisionId` is not the latest revision; reload and retry); `vat_products_without_category` (RTV-133: a branch carries a product whose VAT category cannot be posted; `lineTreatment` has the numbers); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
       Conflict: {
         headers: {
           [name: string]: unknown;

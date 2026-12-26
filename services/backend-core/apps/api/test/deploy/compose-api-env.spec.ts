@@ -84,6 +84,8 @@ const EXCLUDED: Readonly<Record<string, string>> = {
     "RT-1350 slice 3: the widget action (default `signup`); unmapped with the secret until signup opens (launch gate G)",
   RT_VAT_APPLY_ENABLED:
     "RT-1694: unmapped, so no tenant.vat.apply request is created (the switch is off when unset) until a provisioner that handles the kind runs on the ERP host; map it in the deploy change that turns it on",
+  RT_VAT_LINE_TREATMENT_ENABLED:
+    "RTV-133: unmapped, so VAT per product is off (off when unset) until the Connector posts each line by its category (RTV-134), the Console part (RTV-135) is in and an accountant has reviewed it; map it in the deploy change that turns it on",
 };
 
 /** Mapped, but deliberately not from the host variable of the same name. */

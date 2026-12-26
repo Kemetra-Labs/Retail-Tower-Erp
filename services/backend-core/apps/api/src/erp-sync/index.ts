@@ -76,3 +76,6 @@ export {
   type ReofferInput,
   type ReofferReport,
 } from "./erpnext-reconciliation/restore-reoffer";
+// RTV-133: VAT per product: its switch, and the sales that would follow a change of the VAT setting.
+export { isVatLineTreatmentEnabled } from "./erpnext-posting/vat-line-treatment-gate";
+export { countWaitingSales, type WaitingSales } from "./erpnext-posting/waiting-sales";

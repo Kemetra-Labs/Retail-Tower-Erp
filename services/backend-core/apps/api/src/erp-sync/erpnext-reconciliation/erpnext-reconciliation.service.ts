@@ -75,6 +75,7 @@ import {
   type AuditEventInput,
   type FreezeResolutionInput,
   expiredHoldWasReleased,
+  freezeInputOf,
   freezeOperatorResolution,
   insertAuditEvent,
   isStoreWritable,
@@ -103,6 +104,8 @@ interface ScopedInput {
 export interface RepairPostingInput extends ScopedInput {
   readonly actorUserId: string;
   readonly workItemRef: string;
+  /** RTV-133: read every line's VAT category again when a sale's resolution is written anew. */
+  readonly readVatTreatmentAgain?: boolean;
 }
 
 /** The 012 RecordedRepair wire projection (DP2 → operator). */
@@ -608,13 +611,7 @@ export class ErpnextReconciliationService {
     input: RepairPostingInput,
     row: { kind: "sale_post" | "reversal"; sale_id: string; store_id: string },
   ): Promise<RepairResult> {
-    const version = await this.freezeRepairResolution(client, {
-      tenantId: input.tenantId,
-      intentId: input.workItemRef,
-      kind: row.kind,
-      saleId: row.sale_id,
-      storeId: row.store_id,
-    });
+    const version = await this.freezeRepairResolution(client, freezeInputOf(input, row));
     if (version === null) {
       return this.recordRepair(client, input, "still_failing", null, false);
     }
@@ -632,7 +629,9 @@ export class ErpnextReconciliationService {
       signal: "repair_re_post",
       stateReason: "repair_re_post",
     });
-    return this.recordRepair(client, input, "eligible_again", null, false);
+    // A reversal copies its sale's categories, so nothing was read again for one.
+    const readAgain = input.readVatTreatmentAgain === true && row.kind === "sale_post";
+    return this.recordRepair(client, input, "eligible_again", null, false, readAgain ? { vat_treatment_read_again: true } : {});
   }
 
   /**
@@ -720,7 +719,7 @@ export class ErpnextReconciliationService {
     outcome: RepairOutcome,
     documentRef: string | null,
     replayed: boolean,
-    detail: { readonly reason?: string; readonly reconciliation_document_ref?: string } = {},
+    detail: { readonly reason?: string; readonly reconciliation_document_ref?: string; readonly vat_treatment_read_again?: true } = {},
   ): Promise<RepairResult> {
     const r = await client.query<{ created_at: Date }>(
       `INSERT INTO erpnext_reconciliation_repair_attempt

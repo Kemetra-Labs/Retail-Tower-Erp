@@ -78,7 +78,7 @@ function ofPercentage(text: string): TaxCategory | null {
   if (match === null) return null;
   const rate = Number(match[1]);
   if (rate === 14) return "standard";
-  return rate > 0 && rate <= 100 ? "other" : null;
+  return rate > 0 ? "other" : null;
 }
 
 /** The category `text` clearly names, or null when it is unclear. */

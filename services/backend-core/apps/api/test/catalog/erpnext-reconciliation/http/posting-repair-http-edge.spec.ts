@@ -279,6 +279,24 @@ describe("017-US2 HTTP — idempotency required + lifecycle", () => {
   });
 });
 
+describe("RTV-133 HTTP — readVatTreatmentAgain", () => {
+  it("reaches the repair and its audit row; anything but a boolean is a 400", async () => {
+    if (skip()) return;
+    await resetDeadletter();
+    const repair = (suffix: string, value: unknown) =>
+      http().post(repairUrl(POSTING_DEADLETTER_A)).set("idempotency-key", idemp(suffix)).send({ readVatTreatmentAgain: value });
+    await repair("vatbad", "yes").expect(400);
+    const res = await repair("vatok", true).expect(201);
+    expect(res.body.outcome).toBe("eligible_again");
+    const audit = await env!.admin.query<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM audit_events
+        WHERE action = 'erpnext_reconciliation.posting.repaired' AND target_id = $1 ORDER BY occurred_at DESC LIMIT 1`,
+      [POSTING_DEADLETTER_A],
+    );
+    expect(audit.rows[0]!.metadata).toMatchObject({ vat_treatment_read_again: true });
+  });
+});
+
 describe("017-US2 HTTP — §XII", () => {
   it("a smuggled server-owned field → 400 (strict body)", async () => {
     if (skip()) return;

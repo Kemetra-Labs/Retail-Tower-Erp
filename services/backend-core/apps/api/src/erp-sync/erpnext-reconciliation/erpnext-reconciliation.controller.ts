@@ -168,7 +168,7 @@ export class ErpnextReconciliationController {
   async repairPosting(
     @Req() request: TenantContextRequest,
     @Param("workItemRef", new ParseUUIDPipe()) workItemRef: string,
-    @Body(new ZodValidationPipe(RepairPostingBodySchema)) _body: RepairPostingBody,
+    @Body(new ZodValidationPipe(RepairPostingBodySchema)) body: RepairPostingBody,
     @Res({ passthrough: true }) res: Response,
   ): Promise<RecordedRepair> {
     const { tenantId, userId, context } = this.requireContext(request);
@@ -178,6 +178,7 @@ export class ErpnextReconciliationController {
         context,
         actorUserId: userId,
         workItemRef,
+        ...(body.readVatTreatmentAgain === undefined ? {} : { readVatTreatmentAgain: body.readVatTreatmentAgain }),
       });
       if (result.replayed) {
         // Service-level no-op echo (already-terminal/in-flight target) → 200.
@@ -203,7 +204,7 @@ export class ErpnextReconciliationController {
   async reResolvePosting(
     @Req() request: TenantContextRequest,
     @Param("workItemRef", new ParseUUIDPipe()) workItemRef: string,
-    @Body(new ZodValidationPipe(RepairPostingBodySchema)) _body: RepairPostingBody,
+    @Body(new ZodValidationPipe(RepairPostingBodySchema)) body: RepairPostingBody,
   ): Promise<RecordedReResolution> {
     const { tenantId, userId, context } = this.requireContext(request);
     try {
@@ -212,6 +213,7 @@ export class ErpnextReconciliationController {
         context,
         actorUserId: userId,
         workItemRef,
+        ...(body.readVatTreatmentAgain === undefined ? {} : { readVatTreatmentAgain: body.readVatTreatmentAgain }),
       });
     } catch (err) {
       if (err instanceof RepairNotFoundError) {
