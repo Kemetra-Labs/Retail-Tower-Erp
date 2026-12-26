@@ -1,9 +1,9 @@
 /**
- * What the till recorded about how it priced a sale (0197, RTV-20 B5; spec 043
+ * What the till recorded about how it priced a sale (0198, RTV-20 B5; spec 043
  * §9.1; contract `pos-sales/sales.yaml` 1.33.0-draft `pricingCapture` and
  * `pricingContext`). Stored verbatim for price revalidation; never part of the
  * sale's payload hash. APPEND-ONLY for every role (triggers and CHECKs live in
- * 0197's SQL, which is authoritative). RLS: ENABLE + FORCE, tenant SELECT and
+ * 0198's SQL, which is authoritative). RLS: ENABLE + FORCE, tenant SELECT and
  * INSERT. §XIV: BUSINESS-CLASS.
  */
 import { bigint, boolean, foreignKey, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";

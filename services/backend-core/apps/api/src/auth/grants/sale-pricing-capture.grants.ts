@@ -1,5 +1,5 @@
 /**
- * RTV-20 B5 (0197): sale capture inserts what a till recorded about how it priced
+ * RTV-20 B5 (0198): sale capture inserts what a till recorded about how it priced
  * a sale, and price revalidation reads it. Append-only for every role (a
  * trigger): no UPDATE, never DELETE or TRUNCATE. The auth lookup role has
  * BYPASSRLS, so any grant would expose every tenant's sale facts.

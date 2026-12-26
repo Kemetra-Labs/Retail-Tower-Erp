@@ -1,4 +1,4 @@
--- 0197_sale_pricing_capture.sql
+-- 0198_sale_pricing_capture.sql
 --
 -- RTV-20 B5 (spec 043 §9.1, G4-11; successor of RT-1486). [GATED: migration]
 -- The contract is `pos-sales/sales.yaml` 1.33.0-draft:

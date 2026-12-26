@@ -233,6 +233,11 @@ describe("SaleQuarantineRepairService", () => {
       await serviceOver(item(), client).repair(input, REF);
       expect(capture).toHaveBeenCalledTimes(1);
       expect(sha256CanonicalHex(capture.mock.calls[0]![1].body)).toBe(saleFactsDigest(stored));
+      // RTV-20 B5: what the body carried as evidence reaches capture, to be stored with the repaired sale.
+      expect(capture.mock.calls[0]![1].pricing).toEqual({
+        lines: (stored["lines"] as Array<{ pricingCapture?: unknown }>).map((line) => line.pricingCapture ?? null),
+        context: stored["pricingContext"] ?? null,
+      });
     });
   });
 });

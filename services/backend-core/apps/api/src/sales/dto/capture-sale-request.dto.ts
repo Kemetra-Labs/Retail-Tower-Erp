@@ -161,10 +161,10 @@ export const CaptureSaleLinePricingProvenanceSchema = z.discriminatedUnion("orig
     .strict(),
 ]);
 
-/** A till instant: RFC 3339 in UTC; year 0000 is not a Postgres timestamptz. */
+/** A till instant: RFC 3339, any offset (the contract's `date-time`); year 0000 is not a Postgres timestamptz. */
 const tillInstant = z
   .string()
-  .datetime()
+  .datetime({ offset: true })
   .refine((value) => !value.startsWith("0000"), "must be a representable instant");
 const tillClockState = z.enum(["anchored", "unverified", "suspect"]);
 

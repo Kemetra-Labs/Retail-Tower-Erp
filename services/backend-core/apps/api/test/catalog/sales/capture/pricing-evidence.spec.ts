@@ -1,6 +1,6 @@
 /**
  * pricing-evidence.spec.ts — RTV-20 B5 (spec 043 §9.1; sales.yaml 1.33.0-draft `pricingCapture` and
- * `pricingContext`, migration 0197), against a real RLS-forced Postgres. The evidence is stored as sent with
+ * `pricingContext`, migration 0198), against a real RLS-forced Postgres. The evidence is stored as sent with
  * the first capture, is never part of the payload hash, and never refuses a well-formed sale.
  */
 import {
@@ -115,6 +115,16 @@ describe("RTV-20 B5 — capture stores the till's pricing evidence", () => {
     ] as const) {
       expect((await post(sale(`spe-bad-${name}`, capture, context), `spebad${name}`)).status).toBe(400);
     }
+  });
+
+  it("accepts every value the contract allows: zero epoch, offset instants, no applied revision, a last check", async () => {
+    if (skip()) return;
+    const capture = { ...CAPTURE, timeBasisEpoch: 0, clockState: "suspect", untrustedEpisode: 1, pricedAt: "2026-11-01T10:02:11+03:00" };
+    const context = { ...CONTEXT, appliedRevision: null, offlineMode: "online_only", lastPricingCheckAt: "2026-11-01T09:00:00+02:00" };
+    expect((await post(sale("spe-edges", capture, context), "speedges")).status).toBe(201);
+    const kept = await stored("spe-edges");
+    expect(kept.lines[0]).toMatchObject({ epoch: 0, priced_at: new Date("2026-11-01T07:02:11Z"), untrusted_episode: "1" });
+    expect(kept.context[0]).toMatchObject({ revision: null, last_pricing_check_at: new Date("2026-11-01T07:00:00Z") });
   });
 
   it("the rows cannot be changed or removed", async () => {

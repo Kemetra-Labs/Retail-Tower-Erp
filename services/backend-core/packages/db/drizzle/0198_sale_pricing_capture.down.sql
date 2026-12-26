@@ -1,6 +1,6 @@
--- 0197_sale_pricing_capture.down.sql
+-- 0198_sale_pricing_capture.down.sql
 --
--- RTV-20 B5 -- rollback for 0197. The rows are frozen sale facts, so it REFUSES
+-- RTV-20 B5 -- rollback for 0198. The rows are frozen sale facts, so it REFUSES
 -- while any row exists (the 0122 guard: every tenant is read under its own pin,
 -- because both tables FORCE row level security). Rerunnable.
 
@@ -29,7 +29,7 @@ BEGIN
     END LOOP;
   END LOOP;
   IF rows_found > 0 THEN
-    RAISE EXCEPTION '0197 down refused: % sale pricing capture row(s) exist; sale facts would be lost', rows_found
+    RAISE EXCEPTION '0198 down refused: % sale pricing capture row(s) exist; sale facts would be lost', rows_found
       USING HINT = 'Back up the tables and remove the rows as a superuser first.';
   END IF;
 END

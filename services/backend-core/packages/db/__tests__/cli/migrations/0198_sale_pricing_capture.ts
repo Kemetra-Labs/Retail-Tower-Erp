@@ -1,5 +1,5 @@
 /**
- * 0197_sale_pricing_capture (RTV-20 B5): the till's pricing evidence tables, their
+ * 0198_sale_pricing_capture (RTV-20 B5): the till's pricing evidence tables, their
  * policies (SELECT + INSERT each) and their append-only function.
  */
 import { countFunctions, countPolicies, countTables, type MigrationEntry } from "../migration-probes";
@@ -7,7 +7,7 @@ import { countFunctions, countPolicies, countTables, type MigrationEntry } from 
 const TABLES = ["sale_line_pricing_capture", "sale_pricing_context"];
 
 export const MIGRATION: MigrationEntry = {
-  id: "0197_sale_pricing_capture",
+  id: "0198_sale_pricing_capture",
   probe: {
     measure: async (db) => [
       await countTables(db, TABLES),

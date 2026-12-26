@@ -1,6 +1,6 @@
 /**
  * sale-pricing-capture.ts — RTV-20 B5 (spec 043 §9.1; contract `pos-sales/sales.yaml` 1.33.0-draft
- * `pricingCapture` / `pricingContext`; migration 0197).
+ * `pricingCapture` / `pricingContext`; migration 0198).
  *
  * What the till recorded about how it priced a sale. It is evidence about the sale, not a sale fact: it is
  * split out of the body before `payload_hash` (so it can never turn a replay into a 409), stored as sent in
