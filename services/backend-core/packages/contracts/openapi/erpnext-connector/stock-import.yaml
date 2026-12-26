@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector ERP-Origin Stock Import API
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     RT-1286 (Inventory Gate 8 follow-up P2; [GATED: OpenAPI] owner go-ahead
     2026-11-11, recorded on Jira RT-1286 comment 16540 and RT-1283 comment
@@ -38,6 +38,17 @@ info:
     first; after a Backend-Core rollback, a page pulled before it may be refused
     once and is offered again. A Connector that cannot read its list must hold
     the report rather than send it without one: a recorded finding is final.
+
+    1.3.0-draft (RTV-131; coordinator approval under owner delegation,
+    2026-12-24), ADDITIVE. A row may carry `batchExpiryDate`, the expiry date
+    of its Batch in ERPNext (null: the Batch has none). Backend-Core creates
+    a NEW Batch's record with that date, so an import never makes a batch
+    ERPNext already calls expired sellable for lack of a date; the date of a
+    Batch already known changes only by a stock run. Sent only when the pulled request
+    says `acceptsBatchExpiry: true`, so either side may be deployed first. A
+    row without it births no record: its stock waits (`awaiting_identity`) for
+    a later row that carries the date or for the tracking read of a stock run
+    (`stock-view.yaml`), so upgrade the Connector with Backend-Core.
 
     DELINKED ROWS (RTV-36; wording only, no field, type, pattern or version
     change). When ERPNext v16 cancels a voucher it clears
@@ -641,6 +652,12 @@ components:
           description: >
             1.2.0-draft, optional. True when this Backend-Core takes `unitMap`
             on the report. Absent = false: the connector must not send it.
+        acceptsBatchExpiry:
+          type: boolean
+          description: >
+            1.3.0-draft, optional. True when this Backend-Core takes
+            `batchExpiryDate` on the report's rows. Absent = false: the
+            connector must not send it.
         itemCursor:
           type: string
           minLength: 1
@@ -1043,6 +1060,15 @@ components:
               minLength: 1
               maxLength: 140
             - type: "null"
+        batchExpiryDate:
+          type: [string, "null"]
+          format: date
+          description: >
+            1.3.0-draft, optional. The `expiry_date` of the row's Batch in
+            ERPNext, null when it has none. Omitted when the row has no Batch,
+            when the Batch cannot be read, or when the pulled request does not
+            say `acceptsBatchExpiry: true`.
+
 
     # -----------------------------------------------------------------------
     # RecordedStockImport — report response projection (Backend-Core → connector).

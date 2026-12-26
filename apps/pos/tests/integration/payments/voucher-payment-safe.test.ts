@@ -4,7 +4,8 @@
  *
  * Real handlers, state machines, redeemer and resolver over a migrated SQLite database. Only the
  * server is a double; it keeps the rules the till relies on: the answer to a redeem is stored per key
- * and body, a used token is `intent_token_not_found`, and a reverse frees the voucher.
+ * and body, a used token is `intent_token_not_found`, a reverse frees the voucher, and a release
+ * (RTV-141) frees it by its token and closes the token.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -21,6 +22,10 @@ import type {
   RedeemVoucherInput,
   RedeemVoucherOutcome,
 } from '../../../src/main/payments/voucher-authority-client/redeem.js';
+import type {
+  ReleaseVoucherInput,
+  ReleaseVoucherOutcome,
+} from '../../../src/main/payments/voucher-authority-client/release.js';
 import type { ReverseVoucherOutcome } from '../../../src/main/payments/voucher-authority-client/reverse.js';
 import { createVoucherRedeemer } from '../../../src/main/payments/voucher-redeemer.js';
 import {
@@ -55,13 +60,21 @@ function makeServer() {
     string,
     Extract<RedeemVoucherOutcome, { kind: 'refused' }>['reason']
   >();
+  const closed = new Set<string>(); // tokens a release answered for
   const trips: Trip[] = [];
   const server = {
-    /** Every redeem and reverse that left the till, in order. */
+    /** Every redeem, reverse and release that left the till, in order. */
     calls: [] as string[],
     bodies: [] as RedeemVoucherInput[],
+    releaseBodies: [] as ReleaseVoucherInput[],
+    releaseKeys: [] as string[],
+    /** A sale pays with this token's voucher. */
+    soldWith: new Set<string>(),
+    releaseTrip: 'answered' as Trip,
     /** Runs while the redeem is on its way back: the cashier acts before the answer comes. */
     beforeAnswer: undefined as ((token: string) => unknown) | undefined,
+    /** Runs before the redeem reaches the server: the cashier acts, and a release may win. */
+    beforeDecide: undefined as (() => unknown) | undefined,
     cashierSignedIn: true,
     reverseReachable: true,
     refuseWith,
@@ -78,6 +91,7 @@ function makeServer() {
       const trip = trips.shift() ?? 'answered';
       if (trip === 'throws') throw new Error('INJECTED: transport');
       if (trip === 'never_arrives') return UNREACHABLE;
+      await server.beforeDecide?.();
       const outcome = decide(token, idempotencyKey, JSON.stringify(input));
       await Promise.resolve();
       await server.beforeAnswer?.(token);
@@ -94,7 +108,33 @@ function makeServer() {
         reversed_at: AT,
       });
     },
+    release(
+      input: ReleaseVoucherInput,
+      { idempotencyKey }: { idempotencyKey: string },
+    ): Promise<ReleaseVoucherOutcome> {
+      const token = input.redemption_intent_token;
+      server.calls.push(`release ${token}`);
+      server.releaseBodies.push(input);
+      server.releaseKeys.push(idempotencyKey);
+      if (server.releaseTrip === 'throws') return Promise.reject(new Error('INJECTED: transport'));
+      if (server.releaseTrip === 'never_arrives') return Promise.resolve(UNREACHABLE);
+      if (server.soldWith.has(token)) {
+        return Promise.resolve({ kind: 'refused', reason: 'redemption_consumed_by_sale' });
+      }
+      const outcome = free(token);
+      return Promise.resolve(server.releaseTrip === 'answer_lost' ? UNREACHABLE : outcome);
+    },
   };
+  const freed = new Map<string, string>(); // token -> the redemption a release reversed
+  function free(token: string): ReleaseVoucherOutcome {
+    const already_resolved = closed.has(token);
+    closed.add(token);
+    const redemption_id = used.get(token) ?? freed.get(token);
+    if (redemption_id === undefined) return { kind: 'never_used', already_resolved };
+    used.delete(token);
+    freed.set(token, redemption_id);
+    return { kind: 'reversed', redemption_id, reversed_at: AT, already_resolved };
+  }
   function decide(token: string, key: string, body: string): RedeemVoucherOutcome {
     const replay = stored.get(key);
     if (replay !== undefined) {
@@ -102,7 +142,8 @@ function makeServer() {
       return replay.outcome;
     }
     if (!server.cashierSignedIn) return { kind: 'refused', reason: 'validation_failure' };
-    if (used.has(token)) return { kind: 'refused', reason: 'intent_token_not_found' };
+    if (used.has(token) || closed.has(token))
+      return { kind: 'refused', reason: 'intent_token_not_found' };
     const refusal = refuseWith.get(token);
     if (refusal !== undefined) return { kind: 'refused', reason: refusal };
     used.set(token, `redemption-${token}`);
@@ -157,7 +198,7 @@ function boot(server: Server) {
     tenderLineFsm,
     auditEmitter,
     reverseVoucher: ({ redemption_id }) => server.reverse(redemption_id),
-    voucherRedeemer,
+    releaseVoucher: (input, options) => server.release(input, options),
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     clock,
   });
@@ -284,8 +325,8 @@ describe('RTV-102 — fault 1: the payment is cancelled while the voucher is bei
       'payment.cancelled',
       'tender.reversed', // the voucher, given back
     ]);
-    // One ask: the resolver that the cancel started waits for the same answer.
-    expect(server.calls).toEqual(['redeem v1:redeem', 'reverse redemption-token-v1']);
+    // The cancel came before the answer, so only the token was known.
+    expect(server.calls).toEqual(['redeem v1:redeem', 'release token-v1']);
   });
 
   it('gives it back after a restart too', async () => {
@@ -293,6 +334,7 @@ describe('RTV-102 — fault 1: the payment is cancelled while the voucher is bei
     const before = boot(server);
     cashAndVoucher(before);
     server.reverseReachable = false;
+    server.releaseTrip = 'never_arrives';
     server.beforeAnswer = () => before.cancel();
     await before.confirm();
     await before.settleDown();
@@ -363,7 +405,7 @@ describe('RTV-102 — fault 2: the answer is lost', () => {
       server.trip('answer_lost');
       await till.confirm();
       server.cashierSignedIn = false;
-      if (restart) server.trip('never_arrives');
+      if (restart) server.releaseTrip = 'never_arrives';
       expect(await till.cancel()).toMatchObject({
         reversed_tender_line_ids: ['cash'],
         reversal_pending_tender_line_ids: ['v1'],
@@ -371,6 +413,7 @@ describe('RTV-102 — fault 2: the answer is lost', () => {
       await till.settleDown();
       if (restart) {
         expect(server.isUsed('token-v1')).toBe(true);
+        server.releaseTrip = 'answered';
         await boot(server).resolver.runOnce();
       }
       expect(server.isUsed('token-v1')).toBe(false);
@@ -378,23 +421,29 @@ describe('RTV-102 — fault 2: the answer is lost', () => {
     },
   );
 
-  it('a request that never arrived: closed as never used once the server proves it', async () => {
+  it('RTV-141: a request that never arrived closes as never used, with the cashier gone', async () => {
     const server = makeServer();
     const till = boot(server);
     cashAndVoucher(till);
     server.trip('never_arrives');
     await till.confirm();
-    // The cashier signs out: the server refuses the ask without looking, which proves nothing.
     server.cashierSignedIn = false;
     await till.cancel();
     await till.settleDown();
-    expect(till.line('v1')?.state).toBe('reversal_pending');
-    // Back again after the token expired.
-    server.cashierSignedIn = true;
-    server.refuseWith.set('token-v1', 'intent_token_expired');
-    await till.resolver.runOnce();
     expect(till.line('v1')).toMatchObject({ state: 'reversed', reversal_pending_since: null });
-    expect(server.calls.some((c) => c.startsWith('reverse'))).toBe(false);
+    expect(server.calls).toEqual(['redeem v1:redeem', 'release token-v1']);
+    // The late request, or a till that asks again, finds the token closed.
+    server.cashierSignedIn = true;
+    expect(
+      await server.redeem(
+        {
+          payment_attempt_id: PA,
+          redemption_intent_token: 'token-v1',
+          operatorUserId: CASHIER_USER,
+        },
+        { idempotencyKey: 'late' },
+      ),
+    ).toEqual({ kind: 'refused', reason: 'intent_token_not_found' });
   });
 
   // The server looks at the token before the voucher, so on a repeated ask these prove it unused.
@@ -439,9 +488,133 @@ describe('RTV-102 — fault 2: the answer is lost', () => {
     const later = boot(forgetful);
     expect(await later.confirm('confirm-2')).toEqual(DEPENDENCY);
     expect(later.line('v1')?.state).toBe('applied');
-    await later.cancel();
-    await later.settleDown();
-    expect(later.line('v1')?.state).toBe('reversal_pending');
+  });
+});
+
+describe('RTV-141 — the till never learned whether the voucher was used', () => {
+  /** A cancelled payment whose voucher line is pending with no redemption id. */
+  async function pendingWithoutId(server: Server): Promise<Till> {
+    const till = boot(server);
+    cashAndVoucher(till);
+    server.trip('answer_lost');
+    await till.confirm();
+    server.releaseTrip = 'never_arrives';
+    await till.cancel();
+    await till.settleDown();
+    expect(till.line('v1')).toMatchObject({
+      state: 'reversal_pending',
+      voucher_authority_redemption_id: null,
+    });
+    return till;
+  }
+
+  it('after a restart with nobody signed in, the voucher is given back and the line closes', async () => {
+    const server = makeServer();
+    await pendingWithoutId(server);
+    server.releaseTrip = 'answered';
+    server.cashierSignedIn = false;
+    const restarted = boot(server);
+    restarted.till.session = null;
+    await restarted.resolver.runOnce();
+    expect(server.isUsed('token-v1')).toBe(false);
+    expect(restarted.line('v1')).toMatchObject({ state: 'reversed', reversal_pending_since: null });
+    expect(restarted.audits).toMatchObject([
+      {
+        action_category: 'tender.reversed',
+        payload: { tender_line_id: 'v1', reversal_pending_since: AT },
+      },
+    ]);
+    // The line's own token and payment, and no cashier.
+    expect(server.releaseBodies.at(-1)).toEqual({
+      payment_attempt_id: PA,
+      redemption_intent_token: 'token-v1',
+    });
+  });
+
+  it.each(['answer_lost', 'throws'] as const)(
+    'a release whose answer does not come (%s) is asked again under a new key, and never as a redeem',
+    async (trip) => {
+      const server = makeServer();
+      const till = await pendingWithoutId(server);
+      server.releaseTrip = trip;
+      await till.resolver.runOnce();
+      expect(till.line('v1')?.state).toBe('reversal_pending');
+      server.releaseTrip = 'answered';
+      await till.resolver.runOnce();
+      expect(till.line('v1')?.state).toBe('reversed');
+      expect(server.calls.filter((c) => c.startsWith('redeem'))).toHaveLength(1);
+      expect(new Set(server.releaseKeys).size).toBe(server.releaseKeys.length);
+      // `Idempotency-Key` of the contract: 16 to 128 visible ASCII characters.
+      for (const key of server.releaseKeys) expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
+      expect(till.categories().filter((c) => c === 'tender.reversed')).toHaveLength(2); // cash, v1
+    },
+  );
+
+  // The release answers first, or its answer is lost and the redeem's refusal closes the line.
+  it.each([
+    ['cancel', 'answered', { kind: 'refused', reason: 'attempt_terminal' }],
+    ['cancel', 'answer_lost', { kind: 'refused', reason: 'attempt_terminal' }],
+    ['tender.reverse', 'answered', undefined],
+    ['tender.reverse', 'answer_lost', undefined],
+  ] as const)(
+    'a %s whose release (%s) reaches the server before the redeem leaves the voucher unused',
+    async (act, releaseTrip, confirmAnswer) => {
+      const server = makeServer();
+      const till = boot(server);
+      cashAndVoucher(till);
+      server.releaseTrip = releaseTrip;
+      server.beforeDecide = async () => {
+        await (act === 'cancel' ? till.cancel() : till.reverse('v1'));
+        await till.settleDown();
+      };
+      const confirmed = await till.confirm();
+      await till.settleDown();
+      expect(confirmed.kind).toBe('refused');
+      if (confirmAnswer !== undefined) expect(confirmed).toEqual(confirmAnswer);
+      expect(server.calls.slice(0, 2)).toEqual(['redeem v1:redeem', 'release token-v1']);
+      expect(server.isUsed('token-v1')).toBe(false);
+      expect(till.line('v1')?.state).toBe('reversed');
+      const givenBack = till.audits.filter(
+        (a) =>
+          a.action_category === 'tender.reversed' &&
+          (a.payload as { tender_line_id?: string }).tender_line_id === 'v1',
+      );
+      expect(givenBack).toHaveLength(1);
+      expect(till.attempt()?.state).toBe(act === 'cancel' ? 'cancelled' : 'started');
+    },
+  );
+
+  it('a voucher that a sale pays with is refused, and the line stays pending', async () => {
+    const server = makeServer();
+    const till = await pendingWithoutId(server);
+    server.releaseTrip = 'answered';
+    server.soldWith.add('token-v1');
+    await till.resolver.runOnce();
+    expect(till.line('v1')?.state).toBe('reversal_pending');
+    expect(server.isUsed('token-v1')).toBe(true);
+  });
+
+  it('a settled payment never causes a release or a reverse', async () => {
+    const server = makeServer();
+    const till = boot(server);
+    cashAndVoucher(till);
+    expect(await till.confirm()).toMatchObject({ kind: 'ok' });
+    await boot(server).resolver.runOnce();
+    expect(server.calls).toEqual(['redeem v1:redeem']);
+    expect(server.isUsed('token-v1')).toBe(true);
+  });
+
+  it('gives back only the voucher that was taken off, not the other one of the payment', async () => {
+    const server = makeServer();
+    const till = boot(server);
+    twoVouchers(till);
+    server.trip('answered', 'answer_lost');
+    expect(await till.confirm()).toEqual(DEPENDENCY);
+    await till.reverse('v2');
+    await till.settleDown();
+    expect([server.isUsed('token-v1'), server.isUsed('token-v2')]).toEqual([true, false]);
+    expect([till.line('v1')?.state, till.line('v2')?.state]).toEqual(['applied', 'reversed']);
+    expect(till.attempt()?.state).toBe('started');
   });
 });
 

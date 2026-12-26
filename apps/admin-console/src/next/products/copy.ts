@@ -145,7 +145,8 @@ export interface ProductsCopy extends PanelCopy {
   retireStores: string;
   // S3b store values
   orgValue: string;
-  taxFollowHint: string;
+  /** The store form's empty choice, with the organization's own category. */
+  taxFollow: (tax: string) => string;
   followsOrg: string;
   priceNotHere: string;
   changeStore: string;
@@ -348,7 +349,7 @@ const en: ProductsCopy = {
   retiredToast: "Product retired",
   retireStores: "Its store values stay as they are.",
   orgValue: "Organization value",
-  taxFollowHint: "Leave empty to follow the organization.",
+  taxFollow: (tax) => `Follow the organization (${tax})`,
   followsOrg: "Follows the organization",
   priceNotHere: "This store follows the organization's price.",
   changeStore: "Change",
@@ -553,7 +554,7 @@ const ar: ProductsCopy = {
   retiredToast: "أُخرج الصنف من الكتالوج",
   retireStores: "تبقى قيم المتاجر كما هي.",
   orgValue: "قيمة المؤسسة",
-  taxFollowHint: "اتركه فارغًا ليتبع المؤسسة.",
+  taxFollow: (tax) => `يتبع المؤسسة (${tax})`,
   followsOrg: "يتبع المؤسسة",
   priceNotHere: "يتبع هذا المتجر سعر المؤسسة.",
   changeStore: "تغيير",

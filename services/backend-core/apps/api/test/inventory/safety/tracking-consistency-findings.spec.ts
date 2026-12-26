@@ -18,6 +18,7 @@
  * a tenant-wide one; another tenant's data never appears. Every body conforms
  * to the contract. Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
+import { recordErpBatchExpiries } from '@data-pulse-2/db';
 import 'reflect-metadata';
 
 import Ajv from 'ajv';
@@ -173,11 +174,15 @@ async function snapshot(
       ...(e.tracking === undefined ? {} : { tracking: e.tracking }),
     })),
   };
-  await admin.query(
+  const tenantId = opts.tenantId ?? TENANT_A;
+  const run = await admin.query<{ id: string }>(
     `INSERT INTO erpnext_reconciliation_run (id, tenant_id, store_id, kind, trigger, status, finished_at, summary)
-     VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'completed', now(), $3::jsonb)`,
-    [opts.tenantId ?? TENANT_A, storeId, JSON.stringify({ bin_view_report: report })],
+     VALUES (gen_random_uuid(), $1, $2, 'stock', 'on_demand', 'completed', now(), $3::jsonb)
+     RETURNING id`,
+    [tenantId, storeId, JSON.stringify({ bin_view_report: report })],
   );
+  // The worker's stock run records each listed batch's date (RTV-131).
+  await recordErpBatchExpiries(admin, { tenantId, runId: run.rows[0]!.id });
 }
 
 function ctx(over: Partial<ResolvedContext> = {}): ResolvedContext {
@@ -391,6 +396,10 @@ describe('tracking_consistency findings (RT-453, G7-12 / 956)', () => {
     // Another store's newer read says ERPNext was corrected.
     await run(STORE_A_Y, 10, [[codes.shorter, '2027-01-31'], [codes.noneInErp, '2027-06-30']]);
     expect(await differing()).toEqual([]);
+    // ERPNext sells out of the batch: its last date still counts (RTV-131).
+    await run(STORE_A_Y, 8, [[codes.shorter, '2027-09-30']]);
+    await run(STORE_A_Y, 6, []);
+    expect((await differing()).map((f) => f.trackingIdentityId)).toEqual([shorter]);
   });
 
   it('shows a store_manager only the store-scoped checks in its stores, never a tenant-wide one', async () => {

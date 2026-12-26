@@ -48,6 +48,7 @@ const m = vi.hoisted(() => {
     'bindPaymentTenderLinesRepository',
     'createSettledAuditReconciler',
     'createSettlementCommitter',
+    'releaseVoucher',
     'reverseVoucher',
     'createManagerRecovery',
     'createRecoveryPaymentPort',
@@ -155,6 +156,9 @@ vi.mock('../../payments/settled-audit-reconciler.js', () => ({
 }));
 vi.mock('../../payments/settlement-commit.js', () => ({
   createSettlementCommitter: m.fns.createSettlementCommitter,
+}));
+vi.mock('../../payments/voucher-authority-client/release.js', () => ({
+  releaseVoucher: m.fns.releaseVoucher,
 }));
 vi.mock('../../payments/voucher-authority-client/reverse.js', () => ({
   reverseVoucher: m.fns.reverseVoucher,
@@ -664,24 +668,26 @@ describe('registerPayments, deferred voucher-reversal resolver', () => {
 
   it('RTV-102: vouchers stay off, so nothing can ask the authority to redeem', () => {
     setup();
-    for (const factory of [f.createDeferredReversalResolver, f.createPaymentsConfirmHandler]) {
-      expect(arg(factory).voucherRedeemer).toBeUndefined();
-    }
+    expect(arg(f.createPaymentsConfirmHandler).voucherRedeemer).toBeUndefined();
   });
 
-  it('reverses vouchers against the Backend-Core base URL with the per-line idempotency key', async () => {
+  it.each([
+    ['reverseVoucher', 'reversed'],
+    ['releaseVoucher', 'never_used'],
+  ] as const)('%s asks the Backend-Core base URL with the given key', async (name, kind) => {
     const { h } = setup();
-    const { reverseVoucher } = arg(f.createDeferredReversalResolver) as {
-      reverseVoucher: (input: unknown, options: { idempotencyKey: string }) => Promise<unknown>;
-    };
-    f.reverseVoucher.mockResolvedValue({ kind: 'reversed' });
-    await expect(reverseVoucher({ line: 1 }, { idempotencyKey: 'k-1' })).resolves.toEqual({
-      kind: 'reversed',
-    });
-    const options = arg(f.reverseVoucher, 1) as Record<string, unknown> & {
+    const ask = (
+      arg(f.createDeferredReversalResolver) as Record<
+        typeof name,
+        (input: unknown, options: { idempotencyKey: string }) => Promise<unknown>
+      >
+    )[name];
+    f[name].mockResolvedValue({ kind });
+    await expect(ask({ line: 1 }, { idempotencyKey: 'k-1' })).resolves.toEqual({ kind });
+    const options = arg(f[name], 1) as Record<string, unknown> & {
       logger: Record<'info' | 'warn' | 'error', Fn>;
     };
-    expect(f.reverseVoucher).toHaveBeenCalledWith({ line: 1 }, expect.anything());
+    expect(f[name]).toHaveBeenCalledWith({ line: 1 }, expect.anything());
     expect(options).toMatchObject({
       baseUrl: 'https://backend.example.test',
       fetch: h.backendFetch,

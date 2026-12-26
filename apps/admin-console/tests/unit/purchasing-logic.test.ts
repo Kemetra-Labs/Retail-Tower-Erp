@@ -1,5 +1,6 @@
 import {
   type GoodsLineDraft,
+  billableCost,
   buildInvoice,
   buildPayment,
   buildReceipt,
@@ -12,6 +13,7 @@ import {
   classifyWrite,
   defaultDueDate,
   expectedTotal,
+  isReturnedInFull,
   normalizeDigits,
   postingNotLive,
   sumDecimals,
@@ -364,5 +366,26 @@ describe("entered total (RT-1759)", () => {
   test("is unknown while a line is not valid", () => {
     expect(expectedTotal([{ quantity: "", unitCost: "1" }])).toBeNull();
     expect(expectedTotal([{ quantity: "1", unitCost: "1.1234567" }])).toBeNull();
+  });
+});
+
+describe("RTV-80 what an invoice bills of a receipt", () => {
+  const receipt = (status: string, returned: string) => ({
+    posting: { status },
+    totalCost: "10.50",
+    lines: [{ quantity: "2.0000", returnedQuantity: returned, unitCost: "5.250000" }],
+  });
+
+  test("takes off what was returned once the receipt went to ERPNext", () => {
+    expect(billableCost(receipt("posted", "0.0000"))).toBe("10.50");
+    expect(billableCost(receipt("posted", "1.0000"))).toBe("5.25");
+    expect(billableCost(receipt("posted", "2.0000"))).toBe("0.00");
+    expect(isReturnedInFull(receipt("posted", "2.0000"))).toBe(true);
+    expect(isReturnedInFull(receipt("posted", "1.5000"))).toBe(false);
+  });
+
+  test("bills in full a receipt recorded while posting was off", () => {
+    expect(billableCost(receipt("not_enabled", "1.0000"))).toBe("10.50");
+    expect(isReturnedInFull(receipt("not_enabled", "2.0000"))).toBe(false);
   });
 });

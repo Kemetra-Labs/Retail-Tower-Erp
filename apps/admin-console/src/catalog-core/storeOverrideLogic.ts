@@ -16,7 +16,8 @@ import type { BannerVariant } from "@/components/Banner";
  */
 import type { MessageKey } from "@/i18n";
 import type { CatalogStoreOverride, CatalogStoreOverrideUpsert } from "@/lib/catalog-queries";
-import { TAX_CATEGORY_MAX, canWriteCatalog } from "./productFormLogic";
+import { TAX_CATEGORIES, type TaxCategory, taxCategoryOf } from "@/lib/tax-category";
+import { canWriteCatalog } from "./productFormLogic";
 
 /** Roles the override writes accept (RT-752 AC 1); `store_manager` for availability only. */
 export const OVERRIDE_WRITE_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
@@ -76,17 +77,31 @@ export function availabilityChoiceKey(choice: AvailabilityChoice): MessageKey {
 
 // --- Form values ------------------------------------------------------------------------------
 
-/** What the person sees and edits. `taxCategory` "" is "follow the tenant". Raw, not trimmed. */
+/** RTV-125: one of the fixed list, or "" for "follow the tenant". */
+type TaxChoice = TaxCategory | "";
+
+/**
+ * What a store may be given of its own: a decided category. "Not decided yet" is offered only to a
+ * store that already holds it (or old text), so its form can show what is stored.
+ */
+export function overrideTaxChoices(
+  override: Pick<CatalogStoreOverride, "taxCategory"> | null,
+): TaxCategory[] {
+  const held = override?.taxCategory ? taxCategoryOf(override.taxCategory) : null;
+  return TAX_CATEGORIES.filter((v) => v !== "unclassified" || held === "unclassified");
+}
+
+/** What the person sees and edits. */
 export interface OverrideFormValues {
   availability: AvailabilityChoice;
-  taxCategory: string;
+  taxCategory: TaxChoice;
 }
 
 /** The store's active override as form values; no override is "follow the tenant" for both. */
 export function overrideValuesOf(override: CatalogStoreOverride | null): OverrideFormValues {
   return {
     availability: availabilityChoiceOf(override?.isActive ?? null),
-    taxCategory: override?.taxCategory ?? "",
+    taxCategory: override?.taxCategory ? taxCategoryOf(override.taxCategory) : "",
   };
 }
 
@@ -106,25 +121,10 @@ export function overrideOf(
   return overrides.find((o) => o.storeId === storeId) ?? null;
 }
 
-/**
- * What the client may prevent: a tax category over 50 characters once its
- * ends are trimmed (D5). An empty one is not an error: it clears the store's
- * tax category, so the store follows the tenant.
- */
-export function overrideTaxError(values: OverrideFormValues): MessageKey | undefined {
-  return values.taxCategory.trim().length > TAX_CATEGORY_MAX
-    ? "catalog.override.error.taxCategoryTooLong"
-    : undefined;
-}
-
-/**
- * The trimmed tax category to send, `null` to clear it, or undefined when the
- * input is no edit. Spaces at the ends alone are no edit (D5).
- */
-function taxChange(base: string, typed: string): string | null | undefined {
-  const next = typed.trim();
-  if (typed === base || next === base) return undefined;
-  return next === "" ? null : next;
+/** The tax category to send, `null` to clear it, or undefined when nothing was changed. */
+function taxChange(base: TaxChoice, chosen: TaxChoice): TaxCategory | null | undefined {
+  if (chosen === base) return undefined;
+  return chosen === "" ? null : chosen;
 }
 
 /**
@@ -150,8 +150,7 @@ export function buildOverrideBody(
 /**
  * After a `stale_write` the product is read again. What the person changed is
  * kept; every other field takes the fresh value, so the next write cannot put
- * back somebody else's change. A tax category that differs only by spaces at
- * its ends is no edit (D5, as in the body), so it takes the fresh value too.
+ * back somebody else's change.
  */
 export function mergeOverrideReload(
   oldBase: OverrideFormValues,
@@ -162,9 +161,7 @@ export function mergeOverrideReload(
     availability:
       typed.availability === oldBase.availability ? freshBase.availability : typed.availability,
     taxCategory:
-      typed.taxCategory.trim() === oldBase.taxCategory.trim()
-        ? freshBase.taxCategory
-        : typed.taxCategory,
+      typed.taxCategory === oldBase.taxCategory ? freshBase.taxCategory : typed.taxCategory,
   };
 }
 

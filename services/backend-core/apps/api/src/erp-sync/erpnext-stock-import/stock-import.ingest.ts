@@ -38,8 +38,9 @@
  *      one stocking unit per store (0016).
  *   8. Tracking: a batch-tracked product needs a Batch whose edge-map identity
  *      is of the same product. An unknown Batch births its identity from this
- *      row (RT-453, G7-3) when the product requires no expiry (the row carries
- *      none); otherwise it waits for the tracking master read
+ *      row (RT-453, G7-3) with the Batch's date the row carries (RTV-131); a
+ *      row without one (an older Connector), or with no date for a product that
+ *      requires one, waits for the tracking master read
  *      (`awaiting_identity`, no effect). A Batch of another product, a missing
  *      Batch, a Batch name that is not a valid lot code or whose code another
  *      identity holds, or a serial product is a finding `tracking_mismatch`.
@@ -126,6 +127,8 @@ export interface IngestContext {
   readonly actorId: string;
   /** RTV-108: the unit list the Connector sent with this page; undefined from an older Connector. */
   readonly unitMap: UnitMap | undefined;
+  /** When the Connector read ERPNext for this page (the report's `readAt`). */
+  readonly readAt: string;
 }
 
 export interface IngestSummary {
@@ -457,8 +460,10 @@ async function resolveTracking(
 
 /**
  * RT-453 (G7-3): birth the identity of an unknown Batch from this ERP-origin
- * row. The row carries no expiry, so an expiry-required product's Batch waits
- * for the tracking master read (`awaiting_identity`).
+ * row, with the Batch's date it carries (RTV-131). A row that says nothing about
+ * the date never births: a till sells a batch without a date, so a batch already
+ * expired in ERPNext would be sold. It waits for the tracking master read
+ * (`awaiting_identity`), as does an expiry-required product's Batch without one.
  */
 async function birthFromRow(
   client: PoolClient,
@@ -467,12 +472,14 @@ async function birthFromRow(
   row: StockImportRowInput,
   batch: string,
 ): Promise<Tracking> {
+  if (row.batchExpiryDate === undefined) return { kind: "awaiting" };
   const outcome = await birthBatchIdentity(client, {
     tenantId: ctx.tenantId,
     productId: product.id,
     erpnextItemRef: row.erpnextItemRef.name,
     batchName: batch,
-    expiryDate: null,
+    expiryDate: row.batchExpiryDate,
+    erpRead: { readAt: ctx.readAt, storeId: ctx.storeId },
   });
   switch (outcome.kind) {
     case "born":

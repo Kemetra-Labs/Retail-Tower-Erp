@@ -16,6 +16,10 @@ const wrapperSrc = readSource("src/lib/erp-posting-repair-queries.ts");
 const bannerSrc = readSource("src/sales/ErpFailureBanner.tsx");
 const feature = [
   ...sourcesUnder("src/sales-core"),
+  // RTV-79: the write is shared with refused purchase documents, so it lives in `lib`.
+  { file: "src/lib/usePostingSend.ts", src: readSource("src/lib/usePostingSend.ts") },
+  { file: "src/lib/postingRepairOutcome.ts", src: readSource("src/lib/postingRepairOutcome.ts") },
+  { file: "src/lib/purchaseResend.ts", src: readSource("src/lib/purchaseResend.ts") },
   { file: "src/sales/ErpFailureBanner.tsx", src: bannerSrc },
 ];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
@@ -46,7 +50,7 @@ describe("sale detail posting repair boundary (RT-1072)", () => {
 
   test("the repair is called from one place; no bulk repair; no other 017 write", () => {
     const callers = feature.filter(({ src }) => /\brepairPosting\(/.test(src));
-    expect(callers.map(({ file }) => file.split("/").pop())).toEqual(["usePostingRepair.ts"]);
+    expect(callers.map(({ file }) => file.split("/").pop())).toEqual(["usePostingSend.ts"]);
     for (const src of all) {
       expect(src).not.toMatch(/useMutation|repairAll|retryAll|bulkRepair/i);
       expect(src).not.toMatch(/reResolvePosting|triggerReconciliationRun|postings\/backlog/);

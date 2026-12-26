@@ -27,10 +27,9 @@ export interface CatalogLookups {
   /** (type, value) key -> the products that hold it as an active store-scoped identifier. */
   readonly storeScoped: ReadonlyMap<string, readonly string[]>;
   readonly products: ReadonlyMap<string, ProductFacts>;
-  /** Names of active categories and brands, and tax categories any product uses, among those the file names. */
+  /** Names of active categories and brands among those the file names. */
   readonly categories: ReadonlySet<string>;
   readonly brands: ReadonlySet<string>;
-  readonly usedTaxCategories: ReadonlySet<string>;
   /** Exact name -> the (at most five) non-retired products with it, among the names the file carries. */
   readonly productsByName: ReadonlyMap<string, readonly string[]>;
 }
@@ -42,7 +41,6 @@ export interface LookupKeys {
   readonly names: string[];
   readonly categories: string[];
   readonly brands: string[];
-  readonly taxCategories: string[];
 }
 
 /** The most products of one name a `possible_duplicate` review lists. */
@@ -50,7 +48,7 @@ export const MAX_NAME_MATCHES = 5;
 
 export function collectLookupKeys(rows: readonly ParsedRow[]): LookupKeys {
   const identifiers = new Set<string>();
-  const sets = { names: new Set<string>(), categories: new Set<string>(), brands: new Set<string>(), taxCategories: new Set<string>() };
+  const sets = { names: new Set<string>(), categories: new Set<string>(), brands: new Set<string>() };
   const types: string[] = [];
   const values: string[] = [];
   for (const row of rows) {
@@ -64,7 +62,6 @@ export function collectLookupKeys(rows: readonly ParsedRow[]): LookupKeys {
     if (row.name !== null) sets.names.add(row.name.value);
     if (row.category !== null) sets.categories.add(row.category.value);
     if (row.brand !== null) sets.brands.add(row.brand.value);
-    if (row.taxCategory !== null) sets.taxCategories.add(row.taxCategory.value);
   }
   return {
     identifierTypes: types,
@@ -72,6 +69,5 @@ export function collectLookupKeys(rows: readonly ParsedRow[]): LookupKeys {
     names: [...sets.names],
     categories: [...sets.categories],
     brands: [...sets.brands],
-    taxCategories: [...sets.taxCategories],
   };
 }

@@ -10,10 +10,10 @@
  *     `BinEntryTracking`): Batch name, Item, expiry and disabled, recorded
  *     with a 017 stock run's Bin report (`applyTrackingMasterEvidence`, run by
  *     the worker after the report completes);
- *   - an ERP-origin Stock Ledger row carrying a Batch (RT-1288 import), for a
- *     product whose Tracking Profile does not require an expiry (the row
- *     carries none); an expiry-required product's unknown Batch waits for the
- *     tracking master read (`awaiting_identity`).
+ *   - an ERP-origin Stock Ledger row carrying a Batch (RT-1288 import), with
+ *     the Batch's date the row carries (RTV-131); a row that carries none (an
+ *     older Connector), or an expiry-required product's Batch without a date,
+ *     waits for the tracking master read (`awaiting_identity`).
  *
  * Rules:
  *   - Retail Tower never invents an identity: a birth needs a Batch named by
@@ -54,7 +54,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { PoolClient } from "pg";
 
-import { outlives } from "./erp-batch-expiry";
+import { outlives, recordErpBatchExpiries, type RecordedErpExpiry } from "./erp-batch-expiry";
 
 type Client = Pick<PoolClient, "query">;
 
@@ -116,6 +116,11 @@ export interface BatchBirthInput {
   readonly batchName: string;
   /** `YYYY-MM-DD` from the evidence, or null when it carries none. */
   readonly expiryDate: string | null;
+  /**
+   * RTV-131: set when `expiryDate` is what ERPNext answered (null: the Batch
+   * has no expiry), so it is kept as ERPNext's last reported date.
+   */
+  readonly erpRead?: { readonly readAt: string; readonly storeId: string };
 }
 
 /**
@@ -156,9 +161,18 @@ export async function birthBatchIdentity(client: Client, input: BatchBirthInput)
   // The code is taken by an identity this Batch does not map to: never re-associated.
   if (inserted.rows.length === 0) return { kind: "refused", reason: "code_taken" };
   await client.query(
-    `INSERT INTO erpnext_tracking_map (id, tenant_id, tracking_identity_id, kind, erpnext_ref)
-     VALUES ($1, $2, $3, 'batch', $4)`,
-    [randomUUID(), input.tenantId, identityId, input.batchName],
+    `INSERT INTO erpnext_tracking_map
+       (id, tenant_id, tracking_identity_id, kind, erpnext_ref, erp_expiry_date, erp_expiry_read_at, erp_expiry_store_id)
+     VALUES ($1, $2, $3, 'batch', $4, $5::date, $6::timestamptz, $7)`,
+    [
+      randomUUID(),
+      input.tenantId,
+      identityId,
+      input.batchName,
+      input.erpRead === undefined ? null : input.expiryDate,
+      input.erpRead?.readAt ?? null,
+      input.erpRead?.storeId ?? null,
+    ],
   );
   return { kind: "born", identityId };
 }
@@ -228,6 +242,14 @@ type ErpExpiryCorrectionOutcome =
   /** The evidence would extend the expiry past the newest date a person set (RTV-121). */
   | { readonly kind: "kept_earlier" };
 
+/** The safety commands' lock of the tenant (released at commit / rollback). */
+async function lockInventorySafety(client: Client, tenantId: string): Promise<void> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
+    INVENTORY_SAFETY_LOCK,
+    tenantId,
+  ]);
+}
+
 /**
  * Apply an expiry carried by ERP evidence to an existing identity through the
  * governed correction, with history and one Safety Revision step. The caller
@@ -237,10 +259,7 @@ export async function correctExpiryFromErpEvidence(
   client: Client,
   input: ErpExpiryCorrectionInput,
 ): Promise<ErpExpiryCorrectionOutcome> {
-  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
-    INVENTORY_SAFETY_LOCK,
-    input.tenantId,
-  ]);
+  await lockInventorySafety(client, input.tenantId);
   const r = await client.query<{ tenant_product_ref: string; expiry_date: string | null; expiry_required: boolean }>(
     `SELECT i.tenant_product_ref, i.expiry_date::text AS expiry_date, p.expiry_required
        FROM tracking_identities i
@@ -329,7 +348,8 @@ async function newestPersonSetExpiry(client: Client, identityId: string): Promis
 
 /**
  * True when this evidence is not newer than what last set the identity's
- * expiry: the run it was born from, the run of an earlier ERP-evidence
+ * expiry: the run it was born from (a stock import birth is ordered by the
+ * recorded read instead, `recordErpBatchExpiries`, so it does not count here), the run of an earlier ERP-evidence
  * correction, or a person's correction (its `created_at`). Runs of different
  * stores, or a retried run, are not processed in read order, so an older read
  * must never roll the expiry back.
@@ -340,7 +360,7 @@ async function isStaleEvidence(client: Client, input: ErpExpiryCorrectionInput):
        SELECT COALESCE((run.summary->'bin_view_report'->>'readAt')::timestamptz, b.born_at) AS t
          FROM tracking_identity_births b
          LEFT JOIN erpnext_reconciliation_run run ON run.id = b.reconciliation_run_id
-        WHERE b.tracking_identity_id = $1
+        WHERE b.tracking_identity_id = $1 AND b.source <> 'stock_import'
        UNION ALL
        SELECT CASE WHEN c.reason_code = $3
                    THEN (SELECT (run.summary->'bin_view_report'->>'readAt')::timestamptz
@@ -422,27 +442,37 @@ SELECT DISTINCT ON (en.item, b.value->'batchRef'->>'name')
 
 /**
  * Birth every identity the run's tracking master read names and is not known
- * yet, and apply the expiry it carries to the ones that are (G7-3; the RT-449
- * governed correction). Idempotent: a re-run of the same run finds every
- * identity existing with the same expiry. Takes `lockIdentityBirth`.
+ * yet, record ERPNext's date of every listed batch, and apply it to the known
+ * ones (G7-3; the RT-449 governed correction). A batch whose Item link or ERP
+ * flags are unclear, or that belongs to another product, takes only an EARLIER
+ * date, by its own edge map (RTV-131). A read older than the one recorded
+ * changes nothing. Idempotent: a re-run of the same run finds every identity
+ * existing with the same expiry. Takes `lockIdentityBirth`.
  */
 export async function applyTrackingMasterEvidence(
   client: Client,
   input: { readonly tenantId: string; readonly runId: string },
 ): Promise<TrackingMasterSummary> {
   const rows = (await client.query<MasterBatchRow>(MASTER_ROWS_SQL, [input.runId])).rows;
-  if (rows.length === 0) return { born: 0, existing: 0, expiryCorrected: 0, refused: [] };
-  const readAt = (
-    await client.query<{ read_at: string | null }>(
-      `SELECT summary->'bin_view_report'->>'readAt' AS read_at FROM erpnext_reconciliation_run WHERE id = $1`,
+  const report = (
+    await client.query<{ read_at: string | null; lists_batches: boolean | null }>(
+      `SELECT summary->'bin_view_report'->>'readAt' AS read_at,
+              jsonb_path_exists(summary, '$.bin_view_report.entries[*].tracking.batches[*]') AS lists_batches
+         FROM erpnext_reconciliation_run WHERE id = $1`,
       [input.runId],
     )
-  ).rows[0]?.read_at ?? null;
-  await lockIdentityBirth(client, input.tenantId);
+  ).rows[0];
   let born = 0;
   let existing = 0;
   let expiryCorrected = 0;
   const refused: Array<TrackingMasterSummary["refused"][number]> = [];
+  /** Batches whose Item link and flags are clear: they take ERPNext's date, earlier or later. */
+  const clear = new Set<string>();
+  if (rows.length === 0 && report?.lists_batches !== true) return { born, existing, expiryCorrected, refused };
+  await lockIdentityBirth(client, input.tenantId);
+  // Before any birth: a birth's foreign key locks the product row, which a
+  // tracking-profile change takes while holding the safety lock.
+  await lockInventorySafety(client, input.tenantId);
   // sequential: births share the transaction's one client and each later one reads the earlier ones' rows.
   for (const row of rows) {
     const outcome = await birthBatchIdentity(client, {
@@ -456,33 +486,42 @@ export async function applyTrackingMasterEvidence(
       refused.push({ erpnextBatchRef: row.batch, reason: outcome.reason });
       continue;
     }
-    if (outcome.kind === "born") {
-      born += 1;
-      await recordIdentityBirth(client, {
-        tenantId: input.tenantId,
-        identityId: outcome.identityId,
-        productId: row.product,
-        erpnextItemRef: row.item,
-        batchName: row.batch,
-        evidence: { source: "tracking_master", reconciliationRunId: input.runId },
-      });
+    clear.add(row.batch);
+    if (outcome.kind === "existing") {
+      existing += 1;
       continue;
     }
-    existing += 1;
-    if (outcome.expiryDate === row.expiry) continue;
-    const corrected = await correctExpiryFromErpEvidence(client, {
+    born += 1;
+    await recordIdentityBirth(client, {
       tenantId: input.tenantId,
       identityId: outcome.identityId,
-      expiryDate: row.expiry,
+      productId: row.product,
+      erpnextItemRef: row.item,
+      batchName: row.batch,
+      evidence: { source: "tracking_master", reconciliationRunId: input.runId },
+    });
+  }
+  const recorded = await recordErpBatchExpiries(client, input);
+  for (const batch of recorded.filter((b) => appliesToIdentity(b, clear.has(b.batchName)))) {
+    const corrected = await correctExpiryFromErpEvidence(client, {
+      tenantId: input.tenantId,
+      identityId: batch.identityId,
+      expiryDate: batch.erpExpiryDate,
       reconciliationRunId: input.runId,
-      evidenceReadAt: readAt,
+      evidenceReadAt: report?.read_at ?? null,
     });
     if (corrected.kind === "corrected") expiryCorrected += 1;
     else if (corrected.kind === "refused_required") {
-      refused.push({ erpnextBatchRef: row.batch, reason: "expiry_required_cleared" });
+      refused.push({ erpnextBatchRef: batch.batchName, reason: "expiry_required_cleared" });
     } else if (corrected.kind === "kept_earlier") {
-      refused.push({ erpnextBatchRef: row.batch, reason: "earlier_expiry_kept" });
+      refused.push({ erpnextBatchRef: batch.batchName, reason: "earlier_expiry_kept" });
     }
   }
   return { born, existing, expiryCorrected, refused };
+}
+
+/** Whether ERPNext's date is applied: any change for a clear link, only an earlier date otherwise. */
+function appliesToIdentity(batch: RecordedErpExpiry, clearLink: boolean): boolean {
+  if (batch.erpExpiryDate === batch.expiryDate) return false;
+  return clearLink || outlives(batch.expiryDate, batch.erpExpiryDate);
 }

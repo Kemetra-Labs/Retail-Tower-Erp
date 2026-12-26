@@ -121,9 +121,9 @@ const operations = (): OperationObject[] =>
 // 1. Document and transport
 // ===========================================================================
 describe("erpnext-connector/stock-import.yaml — document (RT-1286)", () => {
-  it("is OpenAPI 3.1 at 1.2.0-draft and cites the gate, the planning record and the consumers", () => {
+  it("is OpenAPI 3.1 at 1.3.0-draft and cites the gate, the planning record and the consumers", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
     expect(info()).toContain("RT-1286 (Inventory Gate 8 follow-up P2; [GATED: OpenAPI] owner go-ahead 2026-11-11");
     expect(info()).toContain("Confluence page 70680596, §3 row (b)");
     expect(info()).toContain("the Connector reader is RT-1287 and the Backend-Core ingestion is RT-1288");
@@ -143,6 +143,13 @@ describe("erpnext-connector/stock-import.yaml — document (RT-1286)", () => {
     for (const field of ["entryIndex", "actualQty", "erpnextBatchRef"]) {
       expect(flat((props[field] as { description?: string } | undefined)?.description)).toContain("delinked row");
     }
+  });
+
+  it("lets a row carry its Batch's date, only when asked for (1.3.0-draft, RTV-131)", () => {
+    expect(info()).toContain("Sent only when the pulled request says `acceptsBatchExpiry: true`, so either side may be deployed first");
+    expect(schema("StockImportRow").properties).toHaveProperty("batchExpiryDate");
+    expect(schema("StockImportRow").required).not.toContain("batchExpiryDate");
+    expect(schema("StockImportRequest").required).not.toContain("acceptsBatchExpiry");
   });
 
   it("records captain decisions D1-D3: warehouse-specific key, entryIndex cursor, settle bound", () => {

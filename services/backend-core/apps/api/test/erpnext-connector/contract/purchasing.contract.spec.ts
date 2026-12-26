@@ -126,7 +126,7 @@ beforeAll(() => {
 describe("RT-1690 console purchasing contract — operations and security", () => {
   it("is an OpenAPI 3.1 draft with exactly the planned operations, all served", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
-    expect(asNode(consoleDoc.info).version).toBe("1.5.0-draft");
+    expect(asNode(consoleDoc.info).version).toBe("1.6.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {

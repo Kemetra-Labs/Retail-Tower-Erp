@@ -115,6 +115,8 @@ export interface StockImportRequestWire {
   readonly maxRows: number;
   /** 1.2.0-draft: this Backend-Core takes `unitMap` on the report. */
   readonly acceptsUnitMap: true;
+  /** 1.3.0-draft: this Backend-Core takes `batchExpiryDate` on the report's rows. */
+  readonly acceptsBatchExpiry: true;
   readonly itemCursor: string;
 }
 
@@ -240,6 +242,7 @@ export class ErpnextStockImportService {
           overlapSeconds: row.page_seq === 0 && row.after_key !== null ? row.overlap_seconds : 0,
           maxRows: row.max_rows,
           acceptsUnitMap: true,
+          acceptsBatchExpiry: true,
           itemCursor: row.page_id,
         }),
       );
@@ -436,6 +439,7 @@ export class ErpnextStockImportService {
         primaryLocationId: anchor.primaryLocationId,
         actorId: input.actorId,
         unitMap: unitMapOf(body.unitMap),
+        readAt: body.readAt,
       },
       body.rows,
     );

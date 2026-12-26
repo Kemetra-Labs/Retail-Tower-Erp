@@ -28,6 +28,7 @@
  *
  * Layer: service + DB. Docker-gated (MIGRATION_TEST_ALLOW_SKIP=1 skips).
  */
+import { recordErpBatchExpiries } from '@data-pulse-2/db';
 import 'reflect-metadata';
 
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -643,11 +644,14 @@ describe('identity expiry correction (G7-2)', () => {
         ? [{ batchRef: { doctype: 'Batch', name: code }, quantity: '1', expiryDate: listed.expiryDate }]
         : [];
       const entries = [{ erpnextItemRef: 'ITEM', quantity: '1', tracking: { hasBatchNo: true, hasSerialNo: false, batches } }];
-      await admin().query(
+      const run = await admin().query<{ id: string }>(
         `INSERT INTO erpnext_reconciliation_run (tenant_id, store_id, kind, trigger, status, started_at, finished_at, summary)
-         VALUES ($1, $2, 'stock', 'on_demand', $5, $3::timestamptz, CASE WHEN $5 = 'completed' THEN $3::timestamptz END, $4::jsonb)`,
+         VALUES ($1, $2, 'stock', 'on_demand', $5, $3::timestamptz, CASE WHEN $5 = 'completed' THEN $3::timestamptz END, $4::jsonb)
+         RETURNING id`,
         [TENANT_A, storeId, at, JSON.stringify({ bin_view_report: { readAt: at, recordedAt: at, complete: true, ...report, entries } }), status],
       );
+      // The worker's stock run records each listed batch's date before it compares (RTV-131).
+      await recordErpBatchExpiries(admin(), { tenantId: TENANT_A, runId: run.rows[0]!.id });
     }
 
     async function refusedAsLater(identity: string, expiryDate: string | null, erpnextExpiryDate?: string): Promise<void> {

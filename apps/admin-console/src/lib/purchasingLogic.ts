@@ -457,6 +457,36 @@ export function expectedTotal(
   return `${s.slice(0, -2)}.${s.slice(-2)}`;
 }
 
+/** The parts of a goods receipt that decide what a supplier invoice bills of it. */
+export interface BillableReceipt {
+  posting: { status: string };
+  totalCost: string;
+  lines: readonly { quantity: string; returnedQuantity: string; unitCost: string }[];
+}
+
+const leftToBill = (l: BillableReceipt["lines"][number]): bigint =>
+  scaled(l.quantity, 4) - scaled(l.returnedQuantity, 4);
+
+/** RTV-80: everything on the receipt went back while purchase posting is on, so it cannot be billed. */
+export const isReturnedInFull = (r: BillableReceipt): boolean =>
+  r.posting.status !== "not_enabled" && r.lines.every((l) => leftToBill(l) <= 0n);
+
+/**
+ * RTV-80: the net a supplier invoice bills of this receipt. A receipt that went to ERPNext bills what
+ * was received less what was returned; one recorded while purchase posting was off bills in full.
+ */
+export function billableCost(r: BillableReceipt): string {
+  if (r.posting.status === "not_enabled") return r.totalCost;
+  if (r.lines.every((l) => scaled(l.returnedQuantity, 4) === 0n)) return r.totalCost;
+  const left = r.lines.flatMap((l) => {
+    const units = leftToBill(l);
+    if (units <= 0n) return [];
+    const digits = units.toString().padStart(5, "0");
+    return [{ quantity: `${digits.slice(0, -4)}.${digits.slice(-4)}`, unitCost: l.unitCost }];
+  });
+  return expectedTotal(left) ?? r.totalCost;
+}
+
 /** The rows with an amount; a bad amount lands in `rowErrors`. */
 function typedAmounts(
   amounts: Readonly<Record<string, string>>,
@@ -614,6 +644,8 @@ const CODE_KEY: Record<string, MessageKey> = {
   receipt_not_billable: "purchasing.errors.receipt_not_billable",
   invoice_not_payable: "purchasing.errors.invoice_not_payable",
   total_mismatch: "purchasing.errors.total_mismatch",
+  returned_goods_billed: "purchasing.errors.returned_goods_billed",
+  return_waiting_approval: "purchasing.errors.return_waiting_approval",
   vat_not_registered: "purchasing.errors.vat_not_registered",
   over_allocated: "purchasing.errors.over_allocated",
   receipt_not_posted: "purchasing.errors.receipt_not_posted",

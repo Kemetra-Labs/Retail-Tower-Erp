@@ -11,6 +11,7 @@
  * Evaluated in the caller's tenant transaction, so a check and the write that
  * depends on it see one state.
  */
+import { hasUndatedErpBatchSince } from '@data-pulse-2/db';
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
@@ -87,19 +88,36 @@ const CHECKS: Readonly<Record<TrackedSellingPrecondition, Check>> = {
   // RT-428 / RT-453: reconciliation at the tracking grain is in place: every
   // live store has an identity anchor and a 017 stock run completed after it
   // (that run compared the store's tracked products at identity grain).
-  tracking_grain_reconciliation: async (client) => {
-    const r = await client.query<{ met: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM stores WHERE deleted_at IS NULL)
+  // RTV-131: and ERPNext's batch dates arrive. The Connector sends `tracking`
+  // on every entry when its site switch is on, so each store's latest such run
+  // must hold no entry without it, and at least one store's run must show it.
+  // No batch without a recorded ERPNext date may be newer than any of those
+  // runs (an import by an earlier build could leave one).
+  tracking_grain_reconciliation: async (client, tenantId) => {
+    const r = await client.query<{ met: boolean; oldest_run: Date | null }>(
+      `WITH latest AS (
+         SELECT s.id, run.summary->'bin_view_report' AS rep, run.finished_at
+           FROM stores s
+           LEFT JOIN LATERAL (
+             SELECT run.summary, run.finished_at FROM erpnext_reconciliation_run run
+              WHERE run.store_id = s.id AND run.kind = 'stock' AND run.status = 'completed'
+                AND run.finished_at > (SELECT max(a.activated_at) FROM inventory_identity_anchors a
+                                        WHERE a.store_id = s.id)
+              ORDER BY run.finished_at DESC, run.id DESC
+              LIMIT 1) run ON true
+          WHERE s.deleted_at IS NULL
+       )
+       SELECT EXISTS (SELECT 1 FROM latest)
               AND NOT EXISTS (
-                SELECT 1 FROM stores s
-                 WHERE s.deleted_at IS NULL
-                   AND NOT EXISTS (
-                     SELECT 1 FROM erpnext_reconciliation_run run
-                      WHERE run.store_id = s.id AND run.kind = 'stock' AND run.status = 'completed'
-                        AND run.finished_at > (SELECT max(a.activated_at) FROM inventory_identity_anchors a
-                                                WHERE a.store_id = s.id))) AS met`,
+                SELECT 1 FROM latest
+                 WHERE jsonb_typeof(rep->'entries') IS DISTINCT FROM 'array'
+                    OR jsonb_path_exists(rep, '$.entries[*] ? (!exists(@.tracking))'))
+              AND EXISTS (SELECT 1 FROM latest WHERE jsonb_path_exists(rep, '$.entries[*].tracking')) AS met,
+              (SELECT min(finished_at) FROM latest) AS oldest_run`,
     );
-    return r.rows[0]?.met === true;
+    const row = r.rows[0];
+    if (row?.met !== true || row.oldest_run === null) return false;
+    return !(await hasUndatedErpBatchSince(client, { tenantId, since: row.oldest_run }));
   },
 };
 

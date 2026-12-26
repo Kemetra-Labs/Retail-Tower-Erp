@@ -216,6 +216,7 @@ describe("orgLogic", () => {
   test("views come from allowedPaths only; an unknown view is a stale link", () => {
     expect(orgViewsFor(new Set(["/settings", "/audit"]))).toEqual([
       "overview",
+      "setup",
       "cash-policy",
       "write-offs",
       "offline-prices",
@@ -226,6 +227,7 @@ describe("orgLogic", () => {
     ]);
     expect(orgViewsFor(new Set(["/settings"]))).toEqual([
       "overview",
+      "setup",
       "cash-policy",
       "write-offs",
       "offline-prices",
@@ -245,6 +247,7 @@ describe("orgLogic", () => {
     };
     const all = [
       "overview",
+      "setup",
       "cash-policy",
       "write-offs",
       "offline-prices",
@@ -257,6 +260,7 @@ describe("orgLogic", () => {
     expect(viewsOf("tenant_admin", { storeAccess: "all" })).toEqual(all);
     expect(viewsOf("tenant_admin", { storeAccess: "specific" })).toEqual([
       "overview",
+      "setup",
       "cash-policy",
       "write-offs",
       "offline-prices",
@@ -299,6 +303,7 @@ describe("Organization page", () => {
     expect(
       screen.getAllByRole("link", { name: /Open/ }).map((a) => a.getAttribute("href")),
     ).toEqual([
+      "/next/org/setup",
       "/next/org/cash-policy",
       "/next/org/write-offs",
       "/next/org/offline-prices",
@@ -314,6 +319,7 @@ describe("Organization page", () => {
         .map((a) => a.textContent),
     ).toEqual([
       "Overview",
+      "Shop setup",
       "Shift variance policy",
       "Write-off approval",
       "Offline prices",

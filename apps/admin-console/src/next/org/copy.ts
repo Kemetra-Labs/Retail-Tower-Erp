@@ -13,6 +13,7 @@ export interface OrgCopy {
   title: string;
   views: string;
   tOverview: string;
+  tSetup: string;
   tAudit: string;
   tCash: string;
   tWriteOffs: string;
@@ -34,6 +35,7 @@ export interface OrgCopy {
   factRole: string;
   factScope: string;
   open: string;
+  cardSetup: string;
   cardAudit: string;
   cardCash: string;
   cardWriteOffs: string;
@@ -94,6 +96,7 @@ const en: OrgCopy = {
   title: "Organization",
   views: "Organization views",
   tOverview: "Overview",
+  tSetup: "Shop setup",
   tAudit: "Audit log",
   tCash: "Shift variance policy",
   tWriteOffs: "Write-off approval",
@@ -115,6 +118,7 @@ const en: OrgCopy = {
   factRole: "Your role",
   factScope: "Showing",
   open: "Open",
+  cardSetup: "What is done, what is next and what is optional before the shop can sell.",
   cardAudit: "Who did what, and when: sign-ins, changes and support sessions, as recorded.",
   cardCash: "How much a shift's cash may differ from the expected amount, and every change to it.",
   cardWriteOffs: "When a stock write-off needs a second person to approve it.",
@@ -177,6 +181,7 @@ const ar: OrgCopy = {
   title: "إعدادات المؤسسة",
   views: "أقسام إعدادات المؤسسة",
   tOverview: "نظرة عامة",
+  tSetup: "تجهيز المتجر",
   tAudit: "سجل التدقيق",
   tCash: "سياسة فرق الوردية",
   tWriteOffs: "الموافقة على الشطب",
@@ -198,6 +203,7 @@ const ar: OrgCopy = {
   factRole: "دورك",
   factScope: "المعروض",
   open: "فتح",
+  cardSetup: "ما تم، وما الخطوة التالية، وما هو اختياري قبل أن يبدأ المتجر البيع.",
   cardAudit: "من فعل ماذا ومتى: تسجيلات الدخول والتغييرات وجلسات الدعم، كما سُجّلت.",
   cardCash: "كم يمكن أن يختلف نقد الوردية عن المبلغ المتوقع، وكل تغيير على ذلك.",
   cardWriteOffs: "متى يحتاج شطب المخزون إلى موافقة شخص ثانٍ.",
@@ -258,6 +264,7 @@ const ar: OrgCopy = {
 export function viewLabelsOf(c: OrgCopy): Record<OrgView, string> {
   return {
     overview: c.tOverview,
+    setup: c.tSetup,
     "cash-policy": c.tCash,
     "write-offs": c.tWriteOffs,
     "offline-prices": c.tOffline,

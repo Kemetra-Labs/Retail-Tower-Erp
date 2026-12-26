@@ -168,10 +168,12 @@ export const stock: MessagesOf<typeof ar> = {
   "unknownItems.create.legend": "New product from this identifier",
   "unknownItems.create.name": "Product name",
   "unknownItems.create.taxCategory": "Tax category",
-  "unknownItems.create.taxCategoryHint": "The tax category code the product belongs to.",
+  "unknownItems.create.taxCategoryHint":
+    'How this product is taxed. Choose "Not decided yet" if you are not sure.',
+  "unknownItems.create.taxCategoryChoose": "Choose a tax category",
   "unknownItems.create.submit": "Create the product",
   "unknownItems.create.nameRequired": "Enter a product name.",
-  "unknownItems.create.taxCategoryRequired": "Enter a tax category.",
+  "unknownItems.create.taxCategoryRequired": "Choose a tax category.",
   "unknownItems.create.success":
     "Product created and the identifier linked to it. The item has left the review queue.",
   "unknownItems.reopen.action": "Reopen",

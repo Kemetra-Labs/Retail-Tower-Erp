@@ -102,7 +102,7 @@ describe("create product from an unknown item", () => {
       target: { value: "  Sparkling water 1L " },
     });
     fireEvent.change(within(drawer).getByLabelText("Tax category"), {
-      target: { value: "VAT14" },
+      target: { value: "standard" },
     });
   }
 
@@ -122,7 +122,7 @@ describe("create product from an unknown item", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(createProductFromUnknownItem).toHaveBeenCalledWith("u1", {
       name: "Sparkling water 1L",
-      tax_category: "VAT14",
+      tax_category: "standard",
     });
     expect(await screen.findByText(/Product created/)).toBeDefined();
     await waitFor(() => expect(listUnknownItems.mock.calls.length).toBeGreaterThan(listCalls));
@@ -142,7 +142,7 @@ describe("create product from an unknown item", () => {
     const drawer = await openForm();
     submit(drawer);
     expect(await within(drawer).findByText("Enter a product name.")).toBeDefined();
-    expect(within(drawer).getByText("Enter a tax category.")).toBeDefined();
+    expect(within(drawer).getByText("Choose a tax category.")).toBeDefined();
     expect(createProductFromUnknownItem).not.toHaveBeenCalled();
   });
 
@@ -165,7 +165,9 @@ describe("create product from an unknown item", () => {
     expect((within(drawer).getByLabelText("Product name") as HTMLInputElement).value).toBe(
       "  Sparkling water 1L ",
     );
-    expect((within(drawer).getByLabelText("Tax category") as HTMLInputElement).value).toBe("VAT14");
+    expect((within(drawer).getByLabelText("Tax category") as HTMLSelectElement).value).toBe(
+      "standard",
+    );
     expect(createProductFromUnknownItem).toHaveBeenCalledTimes(1);
   });
 
@@ -194,7 +196,9 @@ describe("create product from an unknown item", () => {
     fill(drawer);
     submit(drawer);
     expect(await within(drawer).findByText(/Something went wrong/)).toBeDefined();
-    expect((within(drawer).getByLabelText("Tax category") as HTMLInputElement).value).toBe("VAT14");
+    expect((within(drawer).getByLabelText("Tax category") as HTMLSelectElement).value).toBe(
+      "standard",
+    );
   });
 
   test("Arabic: the form reads Arabic copy", async () => {
@@ -207,7 +211,9 @@ describe("create product from an unknown item", () => {
     const drawer = await screen.findByRole("dialog", { name: "صنف غير معروف" });
     fireEvent.click(await within(drawer).findByRole("button", { name: "إنشاء صنف" }));
     fireEvent.change(within(drawer).getByLabelText("اسم الصنف"), { target: { value: "مياه" } });
-    fireEvent.change(within(drawer).getByLabelText("فئة الضريبة"), { target: { value: "VAT14" } });
+    fireEvent.change(within(drawer).getByLabelText("فئة الضريبة"), {
+      target: { value: "standard" },
+    });
     fireEvent.click(within(drawer).getByRole("button", { name: "إنشاء الصنف" }));
     expect(await within(drawer).findByText(/مرتبط بالفعل بصنف آخر/)).toBeDefined();
   });
@@ -216,7 +222,8 @@ describe("create product from an unknown item", () => {
     const drawer = await openForm();
     expect(within(drawer).queryByRole("button", { name: /link/i })).toBeNull();
     expect(within(drawer).queryByLabelText(/product id/i)).toBeNull();
-    expect(within(drawer).getAllByRole("textbox")).toHaveLength(2);
+    expect(within(drawer).getAllByRole("textbox")).toHaveLength(1);
+    expect(within(drawer).getAllByRole("combobox")).toHaveLength(1);
   });
 });
 

@@ -362,3 +362,43 @@
 [data-ui="vnext"] .d-org-confirm p {
   margin: 0;
 }
+/* RTV-151 the setup checklist: what the step is, its state, then its screen. */
+[data-ui="vnext"] .d-org-progress {
+  display: grid;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-org-steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-org-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 230px;
+  align-items: center;
+  gap: var(--d-2) var(--d-4);
+  padding-block: var(--d-3);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-org-step > .d-pill,
+[data-ui="vnext"] .d-org-step > .d-btn {
+  justify-self: start;
+}
+[data-ui="vnext"] .d-org-step > .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-step__what {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-org-step__what p {
+  margin: 0;
+}
+/* 1024, not 768: with the full sidebar the fixed columns leave the text no room before that. */
+@media (max-width: 1024px) {
+  [data-ui="vnext"] .d-org-step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

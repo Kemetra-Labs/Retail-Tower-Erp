@@ -485,6 +485,17 @@ describe("AC9 states", () => {
     fireEvent.click(clears[clears.length - 1] as HTMLElement);
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/next/products"));
   });
+  test("the tax category filter is sent and named; a value outside the list is not (RTV-125)", async () => {
+    mount("/next/products?tax=unclassified");
+    await screen.findByText("Olive oil 1L");
+    expect(listRead.mock.calls[0]?.[0]).toMatchObject({ tax_category: "unclassified" });
+    expect(screen.getByRole("button", { name: /Tax category:.*Not decided yet/ })).toBeTruthy();
+    cleanup();
+    listRead.mockClear();
+    mount("/next/products?tax=VAT14");
+    await screen.findByText("Olive oil 1L");
+    expect(listRead.mock.calls[0]?.[0]).not.toHaveProperty("tax_category");
+  });
   test("a filter id that is not valid is not sent", async () => {
     mount("/next/products?brand=not-a-uuid");
     expect(await screen.findByText(/filter that is not valid/)).toBeTruthy();
@@ -667,8 +678,10 @@ describe("S2 AC1 the store values drawer", () => {
     expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Nasr City", "Maadi"]);
     expect(within(regions[0]).getByText("Store in view")).toBeTruthy();
     expect(within(regions[1]).queryByText("Store in view")).toBeNull();
-    expect(within(regions[1]).getByText("reduced")).toBeTruthy();
-    expect(within(regions[1]).getByText("standard")).toBeTruthy();
+    expect(within(regions[1]).getByText("reduced").parentElement?.textContent).toBe(
+      "Not decided yet (saved text: reduced)",
+    );
+    expect(within(regions[1]).getByText("14%")).toBeTruthy();
   });
   test("a retired product no store changes has no opener; the page says so", async () => {
     detailRead.mockResolvedValue(detail({ storeOverrides: [] }, { status: "retired" }));
@@ -942,6 +955,24 @@ describe("S3a AC1 roles: edit and retire for owner and tenant admin only", () =>
 });
 
 describe("S3a AC2 one command, only what changed, the detail from its answer", () => {
+  test("text from before the fixed list reads as undecided and is sent only when one is picked (RTV-125)", async () => {
+    detailRead.mockResolvedValue(detail({}, { taxCategory: "VAT14" }));
+    updateWrite.mockResolvedValue(detail({}, { taxCategory: "zero_rated" }));
+    const sheet = await openEdit();
+    const tax = within(sheet).getByRole("combobox", { name: /Tax category/ });
+    expect((tax as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("Not decided yet");
+    expect(within(sheet).getByText(/The saved text is “VAT14”/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    expect(updateWrite).not.toHaveBeenCalled();
+    fireEvent.change(tax, { target: { value: "zero_rated" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updateWrite).toHaveBeenCalledWith(P1, {
+        expectedUpdatedAt: "2026-12-06T10:00:00Z",
+        taxCategory: "zero_rated",
+      }),
+    );
+  });
   test("edit: one PATCH with the precondition and the name only; no follow-up read", async () => {
     updateWrite.mockResolvedValue(
       detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }),
@@ -1551,14 +1582,31 @@ describe("S3b store values: one store at a time, only what changed", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
-  test("a tax category that is too long is named and takes focus; nothing is sent", async () => {
+  test("tax category: the fixed list; following the organization clears the store's own (RTV-125)", async () => {
+    detailRead.mockResolvedValue(
+      detail({ storeOverrides: [noPriceOverride({ taxCategory: "exempt" })] }),
+    );
+    upsertWrite.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
     mount(`/next/products/product/${P1}`);
     const drawer = await changeStore();
-    const tax = within(drawer).getByRole("textbox", { name: /Tax category/ });
-    fireEvent.change(tax, { target: { value: "x".repeat(300) } });
+    const tax = within(drawer).getByRole("combobox", { name: /Tax category/ });
+    expect((tax as HTMLSelectElement).value).toBe("exempt");
+    const options = within(tax).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Follow the organization (14%)",
+      "14%",
+      "Zero-rated",
+      "Exempt",
+      "Another rate or schedule tax",
+    ]);
+    fireEvent.change(tax, { target: { value: "" } });
     fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
-    await waitFor(() => expect(document.activeElement).toBe(tax));
-    expect(upsertWrite).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(upsertWrite).toHaveBeenCalledWith(P1, STORE, {
+        expectedUpdatedAt: "2026-11-02T10:00:00Z",
+        taxCategory: null,
+      }),
+    );
   });
   test("unsaved changes: Esc asks first, Keep editing keeps them, Discard closes", async () => {
     mount(`/next/products/product/${P1}`);

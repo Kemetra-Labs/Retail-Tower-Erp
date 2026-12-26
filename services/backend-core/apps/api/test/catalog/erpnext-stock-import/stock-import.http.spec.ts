@@ -255,6 +255,8 @@ interface RowOpts {
   batch?: string | null;
   provenance?: boolean;
   correctionRef?: string | null;
+  /** RTV-131: the Batch's date (default null: it has none); "unsent": an older Connector. */
+  expiry?: string | null;
 }
 
 function row(o: RowOpts = {}): Record<string, unknown> {
@@ -277,6 +279,7 @@ function row(o: RowOpts = {}): Record<string, unknown> {
     erpnextBatchRef: o.batch ? { doctype: "Batch", name: o.batch } : null,
     hasRetailProvenance: o.provenance ?? false,
     correctionRef: o.correctionRef ?? null,
+    ...(o.batch && o.expiry !== "unsent" ? { batchExpiryDate: o.expiry ?? null } : {}),
   };
 }
 
@@ -746,6 +749,32 @@ describe("stockImportReportRows — identity birth (RT-453, G7-3)", () => {
     await importA([row({ item: ITEM_BATCH, batch: "LOT-NEW", qty: "1" })]);
     const count = await env!.admin.query(`SELECT count(*)::int AS n FROM erpnext_tracking_map WHERE erpnext_ref = 'LOT-NEW'`);
     expect(count.rows[0].n).toBe(1);
+  });
+
+  it.each([
+    ["a product needing no expiry", () => ({ item: ITEM_BATCH, product: PRODUCT_BATCH, batch: "LOT-DATED" })],
+    ["an expiry-required product", () => ({ item: ITEM_EXP, product: PRODUCT_EXP, batch: "LOT-DATED-EXP" })],
+  ])("births the Batch of %s with the date the row carries, already expired or not (RTV-131)", async (_what, who) => {
+    if (skip) return;
+    const { item, product, batch } = who();
+    const r = row({ item, batch, expiry: "2020-01-31" });
+    await importA([r]);
+    expect(await identityOfBatch(batch)).toEqual(expect.objectContaining({ product, expiry: "2020-01-31" }));
+    expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("imported");
+    const erp = await env!.admin.query(
+      `SELECT erp_expiry_date::text AS date, erp_expiry_read_at IS NOT NULL AS read, erp_expiry_store_id IS NOT NULL AS store
+         FROM erpnext_tracking_map WHERE erpnext_ref = $1`,
+      [batch],
+    );
+    expect(erp.rows).toEqual([{ date: "2020-01-31", read: true, store: true }]);
+  });
+
+  it("parks the unknown Batch of a row that says nothing about its date, so no till sells it undated (RTV-131)", async () => {
+    if (skip) return;
+    const r = row({ item: ITEM_BATCH, batch: "LOT-OLD-CONNECTOR", expiry: "unsent" });
+    await importA([r]);
+    expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("awaiting_identity");
+    expect(await identityOfBatch("LOT-OLD-CONNECTOR")).toBeUndefined();
   });
 
   it("refuses a Batch name that is not a lot code (never invented, never trimmed)", async () => {

@@ -14,7 +14,9 @@ import {
   useCatalogCategories,
   useCatalogList,
 } from "@/catalog-core/useCatalog";
+import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
+import { TAX_CATEGORIES, taxCategoryKey, taxCategoryOf } from "@/lib/tax-category";
 import { Link, useSearchParams } from "react-router";
 import { FilterChip, type FilterOption, ScopeChip } from "../filters";
 import { ScrollRegion } from "../table";
@@ -109,6 +111,7 @@ function Filters({
   filters: CatalogFilters;
   set: SetFilters;
 }>) {
+  const t = useT();
   const categories = useCatalogCategories(scope.tenantId, true);
   const brands = useCatalogBrands(scope.tenantId);
   const categoryOptions = optionsOf(
@@ -146,6 +149,13 @@ function Filters({
           value={filters.brandId || null}
           clearLabel={c.clear}
           onChange={(v) => set({ ...filters, brandId: v ?? "" })}
+        />
+        <FilterChip
+          label={c.tax}
+          options={TAX_CATEGORIES.map((v) => ({ value: v, label: t(taxCategoryKey(v)) }))}
+          value={filters.tax || null}
+          clearLabel={c.clear}
+          onChange={(v) => set({ ...filters, tax: v === null ? "" : taxCategoryOf(v) })}
         />
         {isDefaultFilters(filters) ? null : (
           <button type="button" className="d-btn d-btn--text d-btn--sm" onClick={() => set(null)}>

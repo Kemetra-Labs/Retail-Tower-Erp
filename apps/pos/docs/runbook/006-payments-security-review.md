@@ -43,7 +43,7 @@ The renderer reaches the main process EXCLUSIVELY through the typed preload brid
 |:--|:--|:--|:--|:--|
 | `validate` | `VouchersValidateRequest` | `VouchersValidateResponse` | cashier / manager / admin | `src/main/payments/handlers/vouchers-validate.ts` (delegates to `apply-voucher-line.ts` helper which calls V-A) |
 
-**Deliberately absent from the renderer-facing surface:** `vouchers.redeem` and `vouchers.reverse`. The main process calls them: redeem from `payments.confirm`, and reverse from the deferred-reversal resolver after a cancel or a `tender.reverse` (which may first repeat an unanswered redeem, RTV-102). Per FR-017 + AD-3, the renderer cannot unilaterally redeem or reverse a voucher — the only renderer-reachable voucher operation is `validate` (which lands the voucher line in `applied` state).
+**Deliberately absent from the renderer-facing surface:** `vouchers.redeem`, `vouchers.reverse` and `vouchers.release`. The main process calls them: redeem from `payments.confirm`, and reverse or release (an unanswered redeem, RTV-141) from the deferred-reversal resolver after a cancel or a `tender.reverse`. Per FR-017 + AD-3, the renderer cannot unilaterally redeem or reverse a voucher — the only renderer-reachable voucher operation is `validate` (which lands the voucher line in `applied` state).
 
 ### Refusal envelope (closed-set)
 
@@ -130,7 +130,7 @@ The voucher intent token (`voucher_redemption_intent_token`) is the most sensiti
 | 4. `tender.apply` response | Response shape: `{ kind: 'ok', tender_line_id: string, applied_at: string }` — **no token field** | `src/shared/bridge-api.ts` `TenderApplyResponse` |
 | 5. `payments.confirm` → `vouchers.redeem` (V-A) | The redeemer reads the token from the lines repo, passes it to `redeemVoucher`, V-A returns `redemption_id` | `src/main/payments/voucher-redeemer.ts` |
 | 6. Settled | `voucher_authority_redemption_id` (opaque) MAY appear in audit payload + repo. Token NEVER returned in `payments.confirm` response or `payment.settled` audit. | `src/main/payments/audit-emitter.ts` `emitPaymentSettled` |
-| 7. Giving a voucher back | `redemption_id` (opaque) is passed to `reverseVoucher`. The token is sent again only to repeat the same redeem, with the same key, when its answer was lost (RTV-102). | `src/main/payments/deferred-reversal-resolver.ts` |
+| 7. Giving a voucher back | `redemption_id` (opaque) is passed to `reverseVoucher`. When a redeem was never answered, the token is passed to `releaseVoucher` instead (RTV-141). Confirm sends it again only to repeat the same redeem, with the same key (RTV-102). Neither is logged. | `src/main/payments/deferred-reversal-resolver.ts` |
 
 ### §A4-B reviewer decisions (closed)
 

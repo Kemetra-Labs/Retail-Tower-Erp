@@ -404,10 +404,11 @@ describe("data-pulse-migrate CLI", () => {
     expect(await countPolicies(STOCK_LOCATION_TABLES)).toBe("2");
     expect(await countStockLocationTriggers()).toBe("2");
     // 0045's tracking identities and edge map (SELECT + INSERT policies each,
-    // plus 0072's UPDATE policy on tracking_identities, RT-449), the Tracking
-    // Profile columns and the two guard triggers (RT-448).
+    // plus 0072's UPDATE policy on tracking_identities, RT-449, and 0193's on
+    // erpnext_tracking_map, RTV-131), the Tracking Profile columns and the two
+    // guard triggers (RT-448).
     await expectTrackingFoundationApplied();
-    expect(await countPolicies(TRACKING_TABLES)).toBe("5");
+    expect(await countPolicies(TRACKING_TABLES)).toBe("6");
     await expectFrom0046Applied();
   });
 

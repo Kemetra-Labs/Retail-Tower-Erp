@@ -111,12 +111,3 @@ export function FailureView({
     </section>
   );
 }
-
-/** A tax category is a code the backend owns: shown as a code, never translated. */
-export function TaxCode({ code }: Readonly<{ code: string }>): React.JSX.Element {
-  return (
-    <bdi dir="ltr" className="d-mono">
-      {code}
-    </bdi>
-  );
-}

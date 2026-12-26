@@ -13,6 +13,7 @@
  *   - Store-scoped identifiers are checked only for a value the row would ADD (free tenant-wide).
  *   - One pass over the rows with set lookups: linear in the rows and the identifiers.
  */
+import { clearTaxCategoryOf, importedTaxCategoryOf } from "../tax-category";
 import { makeIssue, type ProductRef, type ReviewReason, type RowIssue } from "./import-issues";
 import { MAX_NAME_MATCHES, type CatalogLookups, type ProductFacts } from "./import-lookups";
 import type { ColumnMapping, ImportMode } from "./import-mapping";
@@ -131,14 +132,14 @@ class Evaluator {
     }
   }
 
-  /** The category must exist (OD-3 A), a missing brand is created (OD-3 B), an unused tax category is a warning. */
+  /** The category must exist (OD-3 A), a missing brand is created (OD-3 B), an unclear tax category is a warning (RTV-123). */
   private fieldChecks(row: ParsedRow, draft: Draft, issues: RowIssue[]): void {
     if (row.category !== null && !this.lookups.categories.has(row.category.value)) {
       issues.push(makeIssue("category_not_found", "category", row.category.columnNumber));
     }
     if (row.brand !== null && !this.lookups.brands.has(row.brand.value)) draft.brandToCreate = row.brand.value;
-    if (row.taxCategory !== null && !this.lookups.usedTaxCategories.has(row.taxCategory.value)) {
-      issues.push(makeIssue("tax_category_unused", "tax_category", row.taxCategory.columnNumber));
+    if (row.taxCategory !== null && clearTaxCategoryOf(row.taxCategory.value) === null) {
+      issues.push(makeIssue("tax_category_unclear", "tax_category", row.taxCategory.columnNumber));
     }
   }
 
@@ -311,7 +312,8 @@ export function computeFieldChanges(row: ParsedRow, product: ProductFacts, categ
   // An absent category (not found) is an error elsewhere and is not a change.
   consider("category", row.category !== null && categories.has(row.category.value) ? row.category.value : null, product.categoryName);
   consider("brand", brandToCreate ?? row.brand?.value ?? null, product.brandName);
-  consider("tax_category", row.taxCategory?.value ?? null, product.taxCategory);
+  // RTV-123: unclear text never replaces what the product has.
+  consider("tax_category", row.taxCategory === null ? null : importedTaxCategoryOf(row.taxCategory.value), product.taxCategory);
   consider("is_active", row.isActive === null ? null : String(row.isActive.value), String(product.isActive));
   return changes;
 }

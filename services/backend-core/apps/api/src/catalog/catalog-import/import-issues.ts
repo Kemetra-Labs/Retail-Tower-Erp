@@ -31,7 +31,7 @@ const SEVERITY = {
   possible_duplicate: "review",
   // warnings
   gtin_check_digit: "warning",
-  tax_category_unused: "warning",
+  tax_category_unclear: "warning",
   store_scoped_same_product: "warning",
   deactivates_product: "warning",
   // notices
@@ -62,7 +62,7 @@ const MESSAGES: Readonly<Record<IssueCode, string>> = {
   store_scoped_conflict: "An identifier on this row is already used by another product at a store. Adding it for the whole tenant would make a scan ambiguous.",
   possible_duplicate: "A product with exactly this name already exists. Confirm that this is a new product.",
   gtin_check_digit: "The barcode looks like a GTIN but its check digit is wrong. Check it for a typing mistake.",
-  tax_category_unused: "No product of the tenant uses this tax category yet. Check it for a typing mistake.",
+  tax_category_unclear: "This is not a clear tax category. A new product is left not decided; an existing product keeps the category it has.",
   store_scoped_same_product: "The identifier is already used by this product at a store.",
   deactivates_product: "The product will be taken off every till.",
   price_not_imported: "Prices are not imported yet. A new product is created without a price.",

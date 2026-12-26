@@ -177,7 +177,7 @@ test("P1: the preview names what publish does; «show changes» lists the field 
 
   await page.getByRole("button", { name: t("catalogImport.preview.changes") }).click();
   await expect(page.getByText("شاي أخضر 25 كيسًا").first()).toBeVisible();
-  await expect(page.getByText("exempt")).toBeVisible();
+  await expect(page.getByText(t("catalog.tax.exempt"))).toBeVisible();
   await expectNoAxeViolations(page, "preview changes");
 });
 

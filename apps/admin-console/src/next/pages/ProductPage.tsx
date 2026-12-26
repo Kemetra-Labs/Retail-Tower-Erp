@@ -9,6 +9,7 @@ import type { LevelTarget } from "@/catalog-core/stockLevelLogic";
 import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
+import { TaxCategoryLabel } from "@/components/TaxCategoryLabel";
 import { useLocale, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -50,7 +51,7 @@ import {
   orderStores,
   productLinks,
 } from "../products/logic";
-import { FailureView, Loading, Message, Price, StatusPill, TaxCode } from "../products/parts";
+import { FailureView, Loading, Message, Price, StatusPill } from "../products/parts";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
@@ -125,7 +126,7 @@ function Facts({
         </dd>
         <dt>{c.tax}</dt>
         <dd>
-          <TaxCode code={s.taxCategory} />
+          <TaxCategoryLabel value={s.taxCategory} />
         </dd>
         <dt>{c.tracking}</dt>
         <dd>{trackingLabel(c, s.trackingMode)}</dd>

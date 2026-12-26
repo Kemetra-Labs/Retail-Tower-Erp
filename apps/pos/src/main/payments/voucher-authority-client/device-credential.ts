@@ -16,16 +16,13 @@
  */
 import type { VoucherAuthorityLogger } from './refusal-mapping.js';
 
-/** The device-token read the three voucher clients take as `getDeviceToken`. */
+/** The device-token read the voucher clients take as `getDeviceToken`. */
 export type DeviceTokenRead = () => Promise<string | null | undefined>;
 
-export type VoucherEndpoint = 'validate' | 'redeem' | 'reverse';
+export type VoucherEndpoint = 'validate' | 'redeem' | 'reverse' | 'release';
 
-/**
- * The `Authorization` header value for a request, or null when there is no usable
- * device token (already logged as a closed-set warn). Never throws.
- */
-export async function bearerHeaderFor(
+/** A usable device token, or null (already logged as a closed-set warn). Never throws. */
+export async function deviceTokenFor(
   getDeviceToken: DeviceTokenRead,
   endpoint: VoucherEndpoint,
   logger: VoucherAuthorityLogger,
@@ -47,13 +44,23 @@ export async function bearerHeaderFor(
     );
     return null;
   }
-  return `Bearer ${token}`;
+  return token;
+}
+
+/** The `Authorization` header value for a request, or null as in `deviceTokenFor`. Never throws. */
+export async function bearerHeaderFor(
+  getDeviceToken: DeviceTokenRead,
+  endpoint: VoucherEndpoint,
+  logger: VoucherAuthorityLogger,
+): Promise<string | null> {
+  const token = await deviceTokenFor(getDeviceToken, endpoint, logger);
+  return token === null ? null : `Bearer ${token}`;
 }
 
 /**
- * The request headers the three voucher clients share: the JSON body, the caller's
+ * The request headers the voucher clients share: the JSON body, the caller's
  * idempotency key and the device bearer from `bearerHeaderFor`. One builder, so the
- * three clients carry no copy of the header literal.
+ * clients carry no copy of the header literal.
  */
 export function voucherRequestHeaders(
   idempotencyKey: string,

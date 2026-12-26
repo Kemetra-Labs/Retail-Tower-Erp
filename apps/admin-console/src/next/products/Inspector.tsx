@@ -1,3 +1,4 @@
+import { TaxCategoryLabel } from "@/components/TaxCategoryLabel";
 import { useLocale } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { Link } from "react-router";
@@ -6,7 +7,7 @@ import { dateTimeLabel } from "../today/format";
 import { InspectorFrame } from "./InspectorFrame";
 import { type ProductsCopy, trackingLabel } from "./copy";
 import { productPath, storeValuesPath } from "./logic";
-import { Availability, Price, StatusPill, TaxCode } from "./parts";
+import { Availability, Price, StatusPill } from "./parts";
 
 /**
  * RT-1735 the contextual inspector of the Catalog (RT-1734 D1, arrangement A). It reads only the row
@@ -46,7 +47,7 @@ function StoreFacts({ c, product }: Readonly<{ c: ProductsCopy; product: Catalog
       </dd>
       <dt>{c.tax}</dt>
       <dd>
-        <TaxCode code={view.effectiveTaxCategory} />
+        <TaxCategoryLabel value={view.effectiveTaxCategory} />
       </dd>
     </>
   );
@@ -93,7 +94,7 @@ function Facts({ c, product, storeInScope }: Readonly<Omit<Props, "onClose">>) {
         <>
           <dt>{c.tax}</dt>
           <dd>
-            <TaxCode code={product.taxCategory} />
+            <TaxCategoryLabel value={product.taxCategory} />
           </dd>
         </>
       )}

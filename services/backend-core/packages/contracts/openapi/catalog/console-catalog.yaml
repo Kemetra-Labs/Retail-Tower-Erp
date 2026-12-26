@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — Console Catalog API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     Jira RT-729 (CAT-R1 of the RT-281 decomposition, comment 12887 §1): the
     console view of the Backend-Core Tenant Catalog that
@@ -21,7 +21,8 @@ info:
     tracking-profile surface are not changed. Three brand operations,
     described under **Brands (RT-1334)** below, came in `1.2.0-draft`. One
     price operation, described under **Default price (RTV-124)** below, came
-    in `1.3.0-draft`.
+    in `1.3.0-draft`. The tax category list, described under **Tax category
+    (RTV-123)** below, came in `1.4.0-draft`.
 
 
     **Posture.** Implemented. The three reads came in `1.0.0-draft` (RT-729,
@@ -106,7 +107,7 @@ info:
     `name ASC, productId ASC`. Names compare in the database's collation,
     the same for every page. Keyset pagination with an opaque cursor bound
     to the operation, the tenant and every filter (`q`, `status`,
-    `category_id`, `brand_id`, `store_id`). The walk is not a snapshot: a product
+    `category_id`, `brand_id`, `tax_category`, `store_id`). The walk is not a snapshot: a product
     renamed, created or changing status during a walk is returned by the
     walk only if it sorts after the walk's current position under the
     filters as they evaluate when its page is read. Only `nextCursor: null`
@@ -272,6 +273,23 @@ info:
     `catalog.product.create` / `catalog.product.update` (`brandId`).
 
 
+    **Tax category (RTV-123; `1.4.0-draft`, additive).** Every write stores a
+    product's or a store override's `taxCategory` as one of `standard` (the
+    14% rate), `zero_rated`, `exempt`, `other` (another rate or a schedule
+    tax, not supported yet) and `unclassified` (nobody has decided). The
+    request still takes free text and converts it: text that clearly names a
+    category, in English or Arabic, becomes it (`14%` is `standard`, another
+    percentage above 0 is `other`), and any other text becomes `unclassified`. `0%` is unclear, because it can mean
+    zero-rated or exempt. A response, and the audit row, carry the stored
+    value; a product last written before `1.4.0-draft` still shows its old
+    text, which counts as undecided. The category changes no price, sale or
+    posting.
+
+    On `consoleListCatalogProducts`: the `tax_category` filter (the tenant's
+    category, not a store's; `unclassified` also matches old text) and, on
+    the first page of a list without a search, `taxCategoryCounts`.
+
+
     **Default price (RTV-124; `1.3.0-draft`, additive).** One interim write,
     for a tenant whose pricing authority is still `legacy` (0132):
 
@@ -340,6 +358,7 @@ paths:
         - $ref: "#/components/parameters/StatusQuery"
         - $ref: "#/components/parameters/CategoryIdQuery"
         - $ref: "#/components/parameters/BrandIdQuery"
+        - $ref: "#/components/parameters/TaxCategoryQuery"
         - $ref: "#/components/parameters/StoreIdQuery"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
@@ -1087,6 +1106,16 @@ components:
         RT-1334. Only products of this brand (also a retired brand's
         products). Case insensitive. A brand the tenant does not have
         matches nothing (an empty 200).
+    TaxCategoryQuery:
+      name: tax_category
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/TaxCategory"
+      description: >
+        RTV-123. Only products with this TENANT tax category (not a store's
+        override). `unclassified` matches every product nobody has decided
+        on, a text stored before the list included.
     StoreIdQuery:
       name: store_id
       in: query
@@ -1253,6 +1282,7 @@ components:
             does not by itself mean the POS sells it (it also needs a price).
         effectiveTaxCategory:
           type: string
+          description: A `TaxCategory`, or a text stored before RTV-123, which counts as undecided.
         hasOverride:
           type: boolean
           description: True when the store has an active override row for the product.
@@ -1316,7 +1346,9 @@ components:
             - type: "null"
         taxCategory:
           type: string
-          description: The tenant tax category.
+          description: >
+            The tenant tax category: a `TaxCategory`, or a text stored
+            before RTV-123, which counts as undecided.
         trackingMode:
           $ref: "#/components/schemas/TrackingMode"
         updatedAt:
@@ -1344,6 +1376,26 @@ components:
             Opaque cursor for the next page; `null` on the last page. A
             non-null cursor may come with fewer than `limit` items; only
             `null` ends the walk.
+        taxCategoryCounts:
+          $ref: "#/components/schemas/TaxCategoryCounts"
+          description: RTV-123. Present only on the first page of a list without a search (no `cursor`, no `q`).
+
+    TaxCategoryCounts:
+      type: object
+      additionalProperties: false
+      required: [undecided, other]
+      description: >
+        RTV-123. How many of the tenant's products that are not retired
+        have no usable tax category, whatever the list filters are.
+      properties:
+        undecided:
+          type: integer
+          minimum: 0
+          description: Nobody has decided (`unclassified`, or a text stored before the list).
+        other:
+          type: integer
+          minimum: 0
+          description: Another rate or a schedule tax, not supported yet.
 
     ProductIdentifier:
       type: object
@@ -1383,6 +1435,7 @@ components:
           type: [boolean, "null"]
         taxCategory:
           type: [string, "null"]
+          description: A `TaxCategory`, or a text stored before RTV-123, which counts as undecided.
         updatedAt:
           type: string
           format: date-time
@@ -1513,7 +1566,15 @@ components:
       pattern: '^[^\u0000]*[^\s\u0000][^\u0000]*$'
       description: >
         A tax category, 1 to 50 characters with at least one that is not
-        whitespace, and no NUL. Stored as sent.
+        whitespace, and no NUL. Converted to a `TaxCategory` before it is
+        stored (see **Tax category**).
+    TaxCategory:
+      type: string
+      enum: [standard, zero_rated, exempt, other, unclassified]
+      description: >
+        RTV-123. `standard` (14%), `zero_rated`, `exempt`, `other` (another
+        rate or a schedule tax, not supported yet), `unclassified` (nobody
+        has decided).
     ExpectedUpdatedAt:
       type: string
       format: date-time

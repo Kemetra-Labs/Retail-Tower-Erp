@@ -1,12 +1,12 @@
 /**
  * RTV-102 (design 33 §3.2) — the only code that asks the voucher authority to redeem.
  *
- * `payments.confirm` and the deferred-reversal resolver both use it, so a voucher is asked for in one
- * way: one key per line for ever, the same body, one ask in flight per line. The line is marked before
+ * `payments.confirm` uses it, so a voucher is asked for in one way: one key per line for ever, the same
+ * body, one ask in flight per line. A line on its way back is never asked for: the resolver may have
+ * released its token (RTV-141), and a released token must not be redeemed. The line is marked before
  * the request leaves, so a lost answer or a restart still knows that the voucher may have been used.
  *
- * Not built in production while vouchers are off. Whoever wires it gives the SAME instance to confirm
- * and to the resolver; the ask in flight is only shared within one instance.
+ * Not built in production while vouchers are off.
  */
 import type { PaymentAuditEmitter } from './audit-emitter.js';
 import type { TenderLineFsm } from './fsm/tender-line-fsm.js';
@@ -161,7 +161,7 @@ export function createVoucherRedeemer(deps: VoucherRedeemerDeps): VoucherRedeeme
       if (line.voucher_authority_redemption_id !== null) {
         return { kind: 'redeemed', redemption_id: line.voucher_authority_redemption_id };
       }
-      if (line.state !== 'applied' && line.state !== 'reversal_pending') return UNKNOWN;
+      if (line.state !== 'applied') return UNKNOWN;
       const asked = ask(line, cashierUserId).finally(() => inFlight.delete(tender_line_id));
       inFlight.set(tender_line_id, asked);
       return await asked;
