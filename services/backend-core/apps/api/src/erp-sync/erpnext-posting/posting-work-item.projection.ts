@@ -146,7 +146,7 @@ export interface ReturnWorkLine {
  * RT-1114 (RT-1098 decision 4A): `voucher` is a tender too, carrying its `redemptionId`.
  */
 export interface SaleWorkTender {
-  readonly method: "cash" | "card_external" | "voucher";
+  readonly method: "cash" | "card_external" | "voucher" | "mobile_wallet" | "instapay";
   readonly amount: string;
   /** card_external only — the card terminal's short reference. */
   readonly reference?: string;

@@ -142,6 +142,10 @@ services:
       # company account and the tender-map row voucher -> Voucher), and only with
       # POS_SALE_TENDERS_ENABLED on too.
       POS_SALE_VOUCHER_TENDER_ENABLED: ${POS_SALE_VOUCHER_TENDER_ENABLED:-false}
+      # RTV-170: the mobile wallet and InstaPay capture gate. Off by default; turn it on only
+      # after the Connector knows both methods and its tender map gives each a Mode of Payment
+      # with a company account, and only with POS_SALE_TENDERS_ENABLED on too.
+      POS_SALE_TRANSFER_TENDER_ENABLED: ${POS_SALE_TRANSFER_TENDER_ENABLED:-false}
       # RT-451: the tracked-selling (batch/expiry) deployment gate. Off by default;
       # it also needs the per-tenant switch and the RT-50 Q13 preconditions.
       POS_TRACKED_SELLING_ENABLED: ${POS_TRACKED_SELLING_ENABLED:-false}

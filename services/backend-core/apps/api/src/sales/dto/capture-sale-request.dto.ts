@@ -458,7 +458,45 @@ export const SaleTenderWithVoucherSchema = z.discriminatedUnion("method", [
   VoucherTenderSchema,
 ]);
 
-type SaleTenderInput = z.infer<typeof SaleTenderWithVoucherSchema>;
+/**
+ * RTV-170: the customer paid from a phone (a mobile wallet or InstaPay) and the
+ * cashier recorded it. Nothing is checked with a payment provider. `reference`
+ * is the optional tail of the transfer's own number, never a phone number, an
+ * account or a payment address.
+ */
+const transferTender = <M extends string>(method: M) =>
+  z
+    .object({
+      method: z.literal(method),
+      amount: decimalAmount,
+      reference: z
+        .string()
+        .regex(/^[A-Z0-9]{1,6}$/, "must be the last 1 to 6 characters of the transfer reference")
+        .optional(),
+      ...tenderLineIdentity,
+    })
+    .strict();
+const MobileWalletTenderSchema = transferTender("mobile_wallet");
+const InstapayTenderSchema = transferTender("instapay");
+
+/** RTV-170: the D2 methods plus wallet and InstaPay, while `POS_SALE_TRANSFER_TENDER_ENABLED` is on. */
+const SaleTenderWithTransferSchema = z.discriminatedUnion("method", [
+  CashTenderSchema,
+  CardExternalTenderSchema,
+  MobileWalletTenderSchema,
+  InstapayTenderSchema,
+]);
+
+/** RTV-170: every method, while the voucher gate is on as well. */
+export const SaleTenderWithVoucherAndTransferSchema = z.discriminatedUnion("method", [
+  CashTenderSchema,
+  CardExternalTenderSchema,
+  VoucherTenderSchema,
+  MobileWalletTenderSchema,
+  InstapayTenderSchema,
+]);
+
+type SaleTenderInput = z.infer<typeof SaleTenderWithVoucherAndTransferSchema>;
 
 /** True when `values` holds a repeat; `undefined` entries are ignored. */
 function hasRepeat(values: ReadonlyArray<string | number | undefined>): boolean {
@@ -472,9 +510,10 @@ function hasRepeat(values: ReadonlyArray<string | number | undefined>): boolean 
  * accepted only when `allowSameMethod` (the RT-360 deploy gate) AND every
  * entry carries a `tenderRef`. RT-1114: with `allowVoucher` (its deploy gate)
  * the list also takes `voucher` tenders, and a `redemptionId` is unique within
- * the sale (one redemption pays one tender).
+ * the sale (one redemption pays one tender). RTV-170: `allowTransfer` (its
+ * deploy gate) adds `mobile_wallet` and `instapay`.
  */
-function tenderList(allowSameMethod: boolean, allowVoucher = false) {
+function tenderList(allowSameMethod: boolean, allowVoucher = false, allowTransfer = false) {
   const rules = (ts: SaleTenderInput[], ctx: z.RefinementCtx): void => {
     if (hasRepeat(ts.map((t) => t.tenderRef))) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "tenderRef must be unique within the sale" });
@@ -498,9 +537,13 @@ function tenderList(allowSameMethod: boolean, allowVoucher = false) {
     }
   };
   // RT-1051: the length is checked before any tender (zod GHSA-mrhx-c7xc-m3w5).
-  const tender: z.ZodType<SaleTenderInput, z.ZodTypeDef, unknown> = allowVoucher
-    ? SaleTenderWithVoucherSchema
-    : SaleTenderSchema;
+  const tender: z.ZodType<SaleTenderInput, z.ZodTypeDef, unknown> = allowTransfer
+    ? allowVoucher
+      ? SaleTenderWithVoucherAndTransferSchema
+      : SaleTenderWithTransferSchema
+    : allowVoucher
+      ? SaleTenderWithVoucherSchema
+      : SaleTenderSchema;
   return boundedArray(MAX_CAPTURE_TENDERS, z.array(tender).min(1).superRefine(rules)).optional();
 }
 
@@ -546,9 +589,26 @@ export const CaptureSaleRequestWithSameMethodVoucherTendersSchema = CaptureSaleR
   .strict()
   .superRefine(checkAdmissionCheckAt);
 
+/** RTV-170: a tender-aware body that also accepts `mobile_wallet` and `instapay` tenders. */
+const withTransferTenders = (allowSameMethod: boolean, allowVoucher: boolean) =>
+  CaptureSaleRequestObject.extend({ tenders: tenderList(allowSameMethod, allowVoucher, true) })
+    .strict()
+    .superRefine(checkAdmissionCheckAt);
+
+/**
+ * RTV-170: one schema per combination of the other two gates. Selected only
+ * while `POS_SALE_TRANSFER_TENDER_ENABLED` is on as well (default off).
+ */
+export const CaptureSaleRequestWithTransferTendersSchemas = {
+  base: withTransferTenders(false, false),
+  sameMethod: withTransferTenders(true, false),
+  voucher: withTransferTenders(false, true),
+  sameMethodVoucher: withTransferTenders(true, true),
+} as const;
+
 /** The widest capture body: every gated tender shape, so the service handles each one. */
-export type CaptureSaleRequestDto = z.infer<typeof CaptureSaleRequestWithSameMethodVoucherTendersSchema>;
-export type SaleTenderDto = z.infer<typeof SaleTenderWithVoucherSchema>;
+export type CaptureSaleRequestDto = z.infer<typeof CaptureSaleRequestWithTransferTendersSchemas.sameMethodVoucher>;
+export type SaleTenderDto = z.infer<typeof SaleTenderWithVoucherAndTransferSchema>;
 export type CaptureSaleLineDto = z.infer<typeof CaptureSaleLineSchema>;
 export type CaptureSaleLineDiscountDto = z.infer<typeof CaptureSaleLineDiscountSchema>;
 export type CaptureSaleReceiptDto = z.infer<typeof CaptureSaleReceiptSchema>;

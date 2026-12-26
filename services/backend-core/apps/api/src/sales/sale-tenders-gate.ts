@@ -47,3 +47,17 @@ export function isPosSaleTendersSameMethodEnabled(): boolean {
 export function isPosSaleVoucherTenderEnabled(): boolean {
   return isEnvFlagOn("POS_SALE_VOUCHER_TENDER_ENABLED");
 }
+
+/**
+ * RTV-170 deployment gate for `mobile_wallet` and `instapay` tenders on `captureSale`.
+ *
+ * Same posting-feed invariant as above: a Connector without the two methods
+ * refuses the work item, so capture accepts them only once the API runs with
+ * `POS_SALE_TRANSFER_TENDER_ENABLED=true`, a deploy step AFTER the Connector
+ * knows both methods and each has a Mode of Payment, and only while
+ * `POS_SALE_TENDERS_ENABLED` is on too. Until then either is the same 400 as
+ * any unknown method, and nothing is recorded. Default OFF.
+ */
+export function isPosSaleTransferTenderEnabled(): boolean {
+  return isEnvFlagOn("POS_SALE_TRANSFER_TENDER_ENABLED");
+}

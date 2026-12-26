@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.28.0-draft"
+  version: "1.29.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -877,6 +877,15 @@ info:
     `openingLedger.receivedNotBilled` and `payables[].purchaseInvoiceRef`.
     Only an opening of a tenant with a books start date carries them. An older
     Connector refuses the opening with these fields, which is recoverable.
+
+    RTV-170 (1.29.0-draft; [GATED: OpenAPI]), additive to an enum:
+    `SaleTender.method` gains `mobile_wallet` and `instapay`. The Connector
+    settles each through its own row of the tender map, like every method, and
+    refuses the document when the row is missing. ROLLOUT ORDER (Connector
+    first): an older Connector refuses the method, so Backend-Core accepts it
+    at capture only while `POS_SALE_TRANSFER_TENDER_ENABLED=true` (off when
+    unset), which MUST NOT be set before the Connector knows both methods and
+    both rows exist.
 
 servers:
   - url: https://api.example.com
@@ -1778,20 +1787,23 @@ components:
       properties:
         method:
           type: string
-          enum: [cash, card_external, voucher]
+          enum: [cash, card_external, voucher, mobile_wallet, instapay]
           description: >
             RT-10 D2 pilot methods, plus RT-1114 `voucher` (RT-1098 decision
             4A): a promotional voucher that paid `amount` of the sale at full
             price; it carries `redemptionId`. Emitted only after the Connector
-            supports it (see the 1.12.0-draft ROLLOUT ORDER).
+            supports it (see the 1.12.0-draft ROLLOUT ORDER). RTV-170:
+            `mobile_wallet` and `instapay`, paid from the customer's phone and
+            recorded by the cashier (see the 1.29.0-draft ROLLOUT ORDER).
         amount:
           $ref: "#/components/schemas/NonNegativeDecimalAmount"
         reference:
           type: string
           pattern: '^[A-Z0-9]{1,6}$'
           description: >
-            `card_external` only — the card terminal's short reference. Never
-            card data.
+            `card_external`, `mobile_wallet` and `instapay` only — the card
+            terminal's short reference, or the last characters of the
+            transfer's number. Never card data.
         tenderRef:
           type: string
           format: uuid

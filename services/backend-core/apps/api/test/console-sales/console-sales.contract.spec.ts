@@ -251,9 +251,9 @@ const LEGACY_DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-sales — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.6.0-draft (RTV-92; RT-1837 was 1.5.0-draft, RT-1571 was 1.4.0-draft, RT-1343 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
+  it("is an OpenAPI 3.1 document at version 1.7.0-draft (RTV-170; RTV-92 was 1.6.0-draft, RT-1837 was 1.5.0-draft, RT-1571 was 1.4.0-draft, RT-1343 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.6.0-draft");
+    expect(doc.info?.version).toBe("1.7.0-draft");
     const info = String(doc.info?.description).replace(/\s+/g, " ");
     expect(info).toContain("1.2.0-draft (RT-1061: RT-973 slice 1 + RT-977 slice 1, additive");
     expect(info).toContain("`ConsoleSaleItem.syncStatusVersion`");

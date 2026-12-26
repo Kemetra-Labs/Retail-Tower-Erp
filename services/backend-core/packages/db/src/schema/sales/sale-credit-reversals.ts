@@ -147,8 +147,8 @@ export const saleCreditReversalTenders = pgTable(
     reference: text("reference"),
   },
   (t) => [
-    // RT-1343 item 2 (0107): a void mirrors a voucher sale tender too.
-    check("sale_credit_reversal_tenders_method_valid", sql`${t.method} IN ('cash', 'card_external', 'voucher')`),
+    // RT-1343 item 2 (0107): a void mirrors a voucher sale tender too; RTV-170 (0199): a wallet or InstaPay one.
+    check("sale_credit_reversal_tenders_method_valid", sql`${t.method} IN ('cash', 'card_external', 'voucher', 'mobile_wallet', 'instapay')`),
     check("sale_credit_reversal_tenders_amount_non_negative", sql`${t.amount} >= 0`),
     foreignKey({
       name: "fk_sale_credit_reversal_tenders_reversal_tenant_store",

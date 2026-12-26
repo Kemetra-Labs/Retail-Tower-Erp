@@ -37,6 +37,7 @@ import { isShiftRefundCrossCheckEnabled } from "../../src/pos-shifts/shift-refun
 import {
   isPosSaleTendersEnabled,
   isPosSaleTendersSameMethodEnabled,
+  isPosSaleTransferTenderEnabled,
   isPosSaleVoucherTenderEnabled,
 } from "../../src/sales/sale-tenders-gate";
 import { isTrackedSellingEnabled } from "../../src/inventory/tracked-selling/tracked-selling-gate";
@@ -244,6 +245,7 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["POS_SALE_TENDERS_ENABLED", isPosSaleTendersEnabled],
       ["POS_SALE_TENDERS_SAME_METHOD_ENABLED", isPosSaleTendersSameMethodEnabled],
       ["POS_SALE_VOUCHER_TENDER_ENABLED", isPosSaleVoucherTenderEnabled],
+      ["POS_SALE_TRANSFER_TENDER_ENABLED", isPosSaleTransferTenderEnabled],
       ["POS_TRACKED_SELLING_ENABLED", isTrackedSellingEnabled],
       ["POS_RETURNS_ENABLED", isPosReturnsEnabled],
       ["CONSOLE_SALES_CHANGE_ENABLED", isSalesChangeEnabled],

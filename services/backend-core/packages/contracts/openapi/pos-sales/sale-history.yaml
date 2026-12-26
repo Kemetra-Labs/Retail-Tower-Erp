@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core POS Sale History — store-scoped history, detail and reprint
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     RT-537 (RT-534 S1; [GATED] approval Jira RT-537 comment 12057, owner,
     2026-10-16; design comments 12054-12056; owner decisions OD-534-1..8 in
@@ -58,6 +58,10 @@ info:
     `pos-sales/sales.yaml` 1.30.0-draft (migration 0134), without the
     approver's user id. Absent when none was recorded, including every line
     captured before that version. No request or other wire change.
+
+    1.3.0-draft (RTV-170, additive to a response enum, `[GATED: contract]`):
+    `SaleTenderView.method` gains `mobile_wallet` and `instapay`, matching
+    `SaleTender.method` of `sales.yaml` 1.34.0-draft. No other wire change.
 
 servers:
   - url: https://api.example.com
@@ -846,7 +850,7 @@ components:
       properties:
         method:
           type: string
-          enum: [cash, card_external, voucher]
+          enum: [cash, card_external, voucher, mobile_wallet, instapay]
           description: >
             `cash` - the till drawer. `card_external` - a standalone card
             terminal. RT-1343 (RT-1114, RT-1098 decision 4A): `voucher` - a
@@ -855,11 +859,18 @@ components:
             the sale at full price. A history or detail read returns it only
             for a sale captured while `POS_SALE_VOUCHER_TENDER_ENABLED` was on
             (default OFF), so no read carries one until that flag is turned on.
+            RTV-170: `mobile_wallet` and `instapay` - paid from the customer's
+            phone and recorded by the cashier, not checked with a provider;
+            only on a sale captured while `POS_SALE_TRANSFER_TENDER_ENABLED`
+            was on (default OFF).
         amount:
           $ref: "#/components/schemas/DecimalAmount"
         reference:
           type: [string, "null"]
-          description: The short card-terminal reference for `card_external`; never card data. Null for `voucher`.
+          description: >
+            The short card-terminal reference for `card_external`, or the last
+            characters of the transfer's number for `mobile_wallet` and
+            `instapay`; never card data. Null for `voucher`.
         sequence:
           type: [integer, "null"]
           minimum: 1

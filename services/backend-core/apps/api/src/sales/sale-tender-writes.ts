@@ -120,9 +120,9 @@ export async function assertSameTenders(
   if (r.rows[0]?.same !== true) throw new SaleTenderReplayConflictError();
 }
 
-/** A tender's reference, or null — only card_external carries one. */
+/** A tender's reference, or null — cash and vouchers carry none. */
 function tenderReference(t: SaleTenderDto): string | null {
-  return t.method === "card_external" ? (t.reference ?? null) : null;
+  return t.method === "cash" || t.method === "voucher" ? null : (t.reference ?? null);
 }
 
 /** RT-1114: a tender's redemption, or null — only a voucher carries one. */
