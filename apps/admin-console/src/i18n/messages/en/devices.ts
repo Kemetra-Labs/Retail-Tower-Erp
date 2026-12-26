@@ -303,7 +303,7 @@ export const devices: MessagesOf<typeof ar> = {
     "Printed on receipts and in the sale number, so keep it unique within the store. If empty, the server derives one.",
   "devices.issue.bindingTitle": "Receipt details",
   "devices.issue.bindingHelp":
-    "The terminal pins these at pairing and prints them on receipts. The server doesn't hold them, so you provide them here.",
+    "Filled from the store's saved receipt details when it has them. Once a store has saved details, its tills print those.",
   "devices.issue.field.branchName": "Store name on receipts",
   "devices.issue.field.branchAddress": "Store address on receipts",
   "devices.issue.field.taxRegistrationId": "Tax registration id",

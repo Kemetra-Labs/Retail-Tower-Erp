@@ -107,6 +107,9 @@ const LIVE_READ_CODES = [
   "books_cutover.older_purchases_read",
   // RTV-81: the books start date read.
   "books_start.read",
+  // RTV-166: the store's receipt details.
+  "store_receipt_details.device_read",
+  "store_receipt_details.store_read",
   // RT-1694: the tenant VAT registration switch.
   "tenant_vat_setting.read",
   "tenant_vat_setting.revisions_listed",

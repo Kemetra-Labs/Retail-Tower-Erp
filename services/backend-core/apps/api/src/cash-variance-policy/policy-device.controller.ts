@@ -14,7 +14,6 @@
  * 400. Both answers carry `Cache-Control: no-cache, private`.
  */
 import {
-  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -29,13 +28,12 @@ import type { Response } from "express";
 import { annotateAudit, Auditable } from "../audit/auditable.decorator";
 import { PosDeviceAuthGuard } from "../auth/pos-device-auth.guard";
 import { DeviceBearer, ReportsBuildIdentity } from "../auth/route-auth";
+import { readIfNoneMatch, sendConditionally } from "../common/conditional-read";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { TenantContextRequest } from "../context/types";
 import { policyEtag, type DevicePolicyBody } from "./policy.projections";
 import { DeviceReadQuerySchema, IfNoneMatchSchema } from "./policy.query";
 import { CashVariancePolicyService } from "./policy.service";
-
-const CACHE_CONTROL = "no-cache, private";
 
 @Controller()
 export class CashVariancePolicyDeviceController {
@@ -54,20 +52,10 @@ export class CashVariancePolicyDeviceController {
   ): Promise<DevicePolicyBody | undefined> {
     const ctx = request.context;
     if (!ctx || ctx.tenantId === null || ctx.storeId === null) throw new UnauthorizedException("Unauthorized");
-    const etagWanted = IfNoneMatchSchema.safeParse(ifNoneMatch);
-    if (!etagWanted.success) {
-      throw new BadRequestException({ code: "validation_error", message: "If-None-Match is not a valid ETag." });
-    }
+    const wanted = readIfNoneMatch(IfNoneMatchSchema, ifNoneMatch);
     if (request.posDeviceId !== undefined) annotateAudit(request, { device_id: request.posDeviceId });
 
     const body = await this.service.deviceRead({ tenantId: ctx.tenantId, storeId: ctx.storeId });
-    const etag = policyEtag(body);
-    res.setHeader("ETag", etag);
-    res.setHeader("Cache-Control", CACHE_CONTROL);
-    if (etagWanted.data === etag) {
-      res.status(304);
-      return undefined;
-    }
-    return body;
+    return sendConditionally(res, policyEtag(body), wanted, body);
   }
 }

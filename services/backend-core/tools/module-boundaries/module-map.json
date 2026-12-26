@@ -219,6 +219,10 @@
       "family": "Enterprise Management",
       "capability": "Tenants and stores"
     },
+    "store-receipt-details": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
     "stores": {
       "family": "Enterprise Management",
       "capability": "Tenants and stores"
@@ -572,6 +576,11 @@
       "tables": [
         "pending_signups",
         "user_consents"
+      ]
+    },
+    "store-receipt-details": {
+      "tables": [
+        "store_receipt_detail_revisions"
       ]
     },
     "stores": {

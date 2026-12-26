@@ -8,12 +8,14 @@ import {
   type IssueProblems,
   buildIssueBody,
   groupPairingCode,
+  isEdited,
   minutesToLive,
   validateIssueDraft,
   validityOf,
 } from "@/lib/pairingLogic";
 import { useIssuePairingCode } from "@/lib/useIssuePairingCode";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { useReceiptPrefill } from "@/lib/useReceiptPrefill";
 import { useSingleFlight } from "@/lib/useSingleFlight";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -298,6 +300,7 @@ export function IssueFields({
   }
 >) {
   const t = useT();
+  useReceiptPrefill(values, set);
   return (
     <>
       {fixedStore === undefined ? (
@@ -470,7 +473,9 @@ function IssueForm({
   const [notice, setNotice] = useState<IssueNotice>();
   const busy = issue.isPending;
   const start = { ...EMPTY_ISSUE_DRAFT, ...prefill };
-  const dirty = (Object.keys(start) as (keyof IssueDraft)[]).some((k) => values[k] !== start[k]);
+  const dirty = (Object.keys(start) as (keyof IssueDraft)[]).some((k) =>
+    isEdited(values, start, k),
+  );
   form.sync(values, dirty);
   // The D7 rule: only the person's own stores, narrowed as the server narrows the issue.
   const stores = owned.stores;
