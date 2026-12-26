@@ -150,3 +150,34 @@ function judgeCandidates(candidates: readonly Candidate[], product: OfferedProdu
   const source = match.matchedBy.includes("barcode") ? "barcode" : "item_code";
   return { outcome: "link", itemCode: match.item.itemCode, source, confirmedBy: null, found };
 }
+
+/**
+ * RTV-149: what an answer to a request to create means for a product whose Item is already linked (`linkedCode`), after
+ * ERPNext went back to an older copy. `linked`: the Item is there and can be sold as this product. Null: not reached, so
+ * it is asked about again. Another product linked to the same code does not count against it: the link is not changed.
+ */
+export function judgeAgain(
+  result: LineResult,
+  verdict: Verdict,
+  product: OfferedProduct,
+  linkedCode: string,
+): { readonly outcome: "linked"; readonly reason: null } | { readonly outcome: "held"; readonly reason: HeldReason } | null {
+  const linked = { outcome: "linked", reason: null } as const;
+  const held = (reason: HeldReason) => ({ outcome: "held", reason }) as const;
+  const isLinkedCode = (code: string): boolean => code.toLowerCase() === linkedCode.toLowerCase();
+  const fits = (item: ItemFacts) => {
+    const reason = unfit(item, product);
+    return reason === null ? linked : held(reason);
+  };
+  if (result.result === "none" || result.result === "not_reached") return null;
+  // The code is there, only without the product's reference. ERPNext sends nothing else about it.
+  if (result.result === "held") return result.reason === "item_code_taken" ? linked : held(result.reason);
+  if (result.result === "own_item") return isLinkedCode(result.item.itemCode) ? fits(result.item) : held("item_code_taken");
+  const same = result.candidates.find((c) => isLinkedCode(c.item.itemCode));
+  if (same !== undefined) {
+    // It carries another product's reference (its own would have made it `own_item`).
+    return same.item.itemProductRef === null ? fits(same.item) : held("item_linked_elsewhere");
+  }
+  // Another Item was found: ERPNext cannot make this one until a person settles it.
+  return verdict.outcome === "held" ? held(verdict.reason) : held("item_code_taken");
+}

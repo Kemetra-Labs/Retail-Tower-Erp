@@ -115,7 +115,43 @@ Sales that reached Backend-Core after the restored moment are missing in it, and
 
 Backend-Core counts the sales and returns made after the restored copy as posted, so it does not offer them again by itself. Their invoices are missing in the restored books until this is done. `restore.sh --live` stops at the point where these steps begin. **Do them before the scheduler and the workers start.**
 
-1. On the ERPNext server, with only `backend`, MariaDB and Redis running, list what the restored books hold:
+1. **Items first.** A sale of a product whose Item is gone is refused. On the ERPNext server, with only `backend`, MariaDB and Redis running, list the Items the restored site holds:
+
+   ```bash
+   cd /opt/rt-erp
+   docker exec -i -w /home/frappe/frappe-bench/sites "$(./dc ps -q backend)" \
+     /home/frappe/frappe-bench/env/bin/python - <site> items < site_report.py > /root/items.tsv
+   ```
+
+2. Copy that file to the Backend-Core server and list the linked Items that are missing:
+
+   ```bash
+   docker exec -i dp2-api node dist/cli/erp-restore-reoffer.js items \
+     --tenant <company uuid> --erp-items - < items.tsv
+   ```
+
+   It changes nothing. When it says every linked Item is in ERPNext, go to step 4.
+3. An Item marked `CREATE BY HAND` is one Retail Tower cannot make again: a person linked it, or it was not made under the product's own code with a known unit, or the product is retired or changed its batch or expiry setting since. Create it in ERPNext with the same code, unit and tracking. The others can be made again:
+
+   ```bash
+   docker exec -i dp2-api node dist/cli/erp-restore-reoffer.js items \
+     --tenant <company uuid> --erp-items - --ask --actor <user uuid> < items.tsv
+   ```
+
+   Then, on the ERPNext server, run the Connector's item setup job by hand. One run takes up to 100 products, and other products that wait for a look take runs too, so plan on several:
+
+   ```bash
+   docker exec -w /home/frappe/frappe-bench "$(./dc ps -q backend)" \
+     bench --site <site> execute retail_tower_erpnext_connector.connector.item_setup.poller.run_item_setup_poll
+   ```
+
+   Do steps 1 and 2 again, and run the job again for as long as the number missing falls. **No linked Item may be missing before you go on.** If one still is:
+   - the command says creating is not approved: the platform admin approves it, or create the Items by hand;
+   - the Admin Console's Books page shows the product as ready: run the job again;
+   - it shows the product as needing a decision: the reason says what is wrong. Settle it in ERPNext, or change the link on the Links page, then ask again with `--ask`. Choosing another unit does not help: the Item is made with the unit it had;
+   - neither: see `sites/<site>/logs/retail_tower_item_setup.log`. After a failed run Backend-Core waits 15 minutes.
+
+4. On the ERPNext server, list what the restored books hold:
 
    ```bash
    cd /opt/rt-erp
@@ -123,7 +159,7 @@ Backend-Core counts the sales and returns made after the restored copy as posted
      /home/frappe/frappe-bench/env/bin/python - <site> posting-log < site_report.py > /root/posting-log.tsv
    ```
 
-2. Copy that file to the Backend-Core server and list what is missing. `--since` is the time of the copy that was restored, one hour earlier to be safe (`restic snapshots`):
+5. Copy that file to the Backend-Core server and list what is missing. `--since` is the time of the copy that was restored, one hour earlier to be safe (`restic snapshots`):
 
    ```bash
    docker exec -i dp2-api node dist/cli/erp-restore-reoffer.js list \
@@ -131,7 +167,7 @@ Backend-Core counts the sales and returns made after the restored copy as posted
    ```
 
    It changes nothing. It prints each sale and return posted since then, and marks those ERPNext lost. `not covered by this command` counts other documents posted in that time, such as a purchase or a stock count: check each in ERPNext, and enter a missing one there by hand.
-3. Offer them again, with the count it printed and the operator's own user id:
+6. Offer them again, with the count it printed and the operator's own user id:
 
    ```bash
    docker exec -i dp2-api node dist/cli/erp-restore-reoffer.js apply \
@@ -140,7 +176,7 @@ Backend-Core counts the sales and returns made after the restored copy as posted
    ```
 
    Add `--others-done` once the documents it does not cover were checked; without it, `apply` refuses while there are any. An invoice that survived is kept, and a missing one is made once: the Connector looks for the sale's own number first. Every line is in the audit log.
-4. On the ERPNext server: `./dc up -d`. Wait until the Admin Console shows nothing pending, then run step 1 and step 2 again: nothing may be `MISSING`.
+7. On the ERPNext server: `./dc up -d`. Wait until the Admin Console shows nothing pending, then run step 4 and step 5 again: nothing may be `MISSING`.
 
 ## From the lab to the shop
 

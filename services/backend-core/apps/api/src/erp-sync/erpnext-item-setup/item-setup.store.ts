@@ -4,6 +4,9 @@
  * `productsSql` is the one place that says where a product stands (`mark`): the feed takes its work from it, and the
  * Console counts and lists it, so the two cannot disagree. A product with a serial number, or whose link a person
  * retired, is never asked about until a person asks again.
+ *
+ * A product whose created Item is linked is asked about only when a person asks again (RTV-149: ERPNext went back to an
+ * older copy and the Item may be gone). It is offered as it was when the Item was made, with the linked code.
  */
 import { runWithTenantContext, sameSaleUnitSql } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
@@ -18,8 +21,53 @@ export type ItemSetupMode = "off" | "check" | "create";
 export type Mark = "linked" | "suggested" | "waiting" | "ready" | `needs:${string}`;
 
 /**
+ * RTV-149: whether Retail Tower can make the linked Item of product `p` (link `l`, state `s`) again, as the request to
+ * create needs it: a link to an Item it created, under the product's own code, with one clear unit recorded when it did,
+ * and the same tracking now. Never NULL.
+ */
+const CAN_BE_MADE_AGAIN = `COALESCE(
+  l.state = 'confirmed' AND l.suggestion_source = 'created'
+  AND l.erpnext_item_ref ~ ('^RT-' || p.id::text || '(-([2-9]|[1-9][0-9]))?$')
+  AND jsonb_array_length(s.product -> 'units') > 0
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(s.product -> 'units') AS u(unit)
+                   WHERE NOT ${sameSaleUnitSql("u.unit", "(s.product -> 'units' ->> 0)")})
+  AND (s.product ->> 'trackingMode', s.product -> 'expiryRequired')
+      IS NOT DISTINCT FROM (p.tracking_mode, to_jsonb(p.expiry_required)), false)`;
+
+/** A person asked again about such a link, and no answer came since. */
+const ASKED_AGAIN_FOR_LINK = `(${CAN_BE_MADE_AGAIN} AND COALESCE(s.asked_at > s.checked_at, false))`;
+
+export interface MissingItem {
+  readonly productId: string;
+  readonly name: string;
+  readonly itemCode: string;
+  readonly canBeMadeAgain: boolean;
+}
+
+/** The confirmed links whose Item code is not among `erpItems`, every Item code of the ERPNext site (RTV-149). */
+export async function linkedItemsMissingFrom(
+  client: PoolClient,
+  tenantId: string,
+  erpItems: readonly string[],
+): Promise<MissingItem[]> {
+  // ERPNext compares codes without case.
+  const r = await client.query<MissingItem>(
+    `SELECT p.id::text AS "productId", p.name, l.erpnext_item_ref AS "itemCode",
+            p.retired_at IS NULL AND p.is_active AND ${CAN_BE_MADE_AGAIN} AS "canBeMadeAgain"
+       FROM erpnext_item_map l
+       JOIN ${tenantProductsRelationSql("p")} ON p.tenant_id = l.tenant_id AND p.id = l.tenant_product_id
+       LEFT JOIN erpnext_item_setup_products s ON s.tenant_id = l.tenant_id AND s.product_id = l.tenant_product_id
+      WHERE l.tenant_id = $1::uuid AND l.retired_at IS NULL AND l.state = 'confirmed'
+        AND lower(l.erpnext_item_ref) NOT IN (SELECT lower(x) FROM unnest($2::text[]) AS x)
+      ORDER BY p.name, p.id`,
+    [tenantId, erpItems],
+  );
+  return r.rows;
+}
+
+/**
  * The live products of the tenant `$1`, whose stock-holding stores are `$2` (uuid[]). `product` is what would be offered
- * now, or null for a linked or serial product. `OFFSET 0` keeps the planner from computing it once per use.
+ * now, or null for a serial or linked product that nobody asked about again. `OFFSET 0` keeps the planner from computing it once per use.
  */
 const productsSql = (only = ""): string => `
   SELECT p.id, p.name, c.product, l.erpnext_item_ref AS item_ref, s.candidates, s.checked_at, s.asked_at, s.unit AS chosen_unit,
@@ -27,6 +75,8 @@ const productsSql = (only = ""): string => `
            WHEN l.state = 'confirmed' AND l.suggestion_source = 'created'
                 AND (s.product ->> 'trackingMode', s.product -> 'expiryRequired')
                     IS DISTINCT FROM (p.tracking_mode, to_jsonb(p.expiry_required)) THEN 'needs:tracking_changed'
+           WHEN ${ASKED_AGAIN_FOR_LINK} THEN 'ready'
+           WHEN l.state = 'confirmed' AND l.suggestion_source = 'created' AND s.outcome = 'held' THEN 'needs:' || s.reason
            WHEN l.state = 'confirmed' THEN 'linked'
            WHEN l.state = 'suggested' THEN 'suggested'
            WHEN p.tracking_mode = 'serial' THEN 'needs:serial_tracked'
@@ -47,7 +97,8 @@ const productsSql = (only = ""): string => `
                 WHERE tenant_id = $1::uuid AND retired_at IS NOT NULL GROUP BY tenant_product_id) r
            ON r.tenant_product_id = p.id AND l.id IS NULL
    CROSS JOIN LATERAL (
-     SELECT CASE WHEN l.id IS NULL AND p.tracking_mode <> 'serial' THEN jsonb_build_object(
+     SELECT CASE WHEN ${ASKED_AGAIN_FOR_LINK} THEN s.product
+                 WHEN l.id IS NULL AND p.tracking_mode <> 'serial' THEN jsonb_build_object(
               'name', p.name,
               'identifiers', ${productIdentifiersJsonSql("p")},
               'trackingMode', p.tracking_mode,
@@ -208,15 +259,15 @@ export async function closeRequest(
 // Products
 // ---------------------------------------------------------------------------
 
-/** The next products to look up (`waiting`) or to create (`ready`), the longest unchecked first. */
+/** The next products to look up (`waiting`) or to create (`ready`), the longest unchecked first. `itemRef`: the link's. */
 export async function nextProducts(
   client: PoolClient,
   scope: ProductScope,
   mark: "waiting" | "ready",
   limit: number,
-): Promise<OfferedLine[]> {
-  const r = await client.query<OfferedLine>(
-    `SELECT id::text AS "productRef", product FROM (${productsSql()}) x
+): Promise<(OfferedLine & { readonly itemRef: string | null })[]> {
+  const r = await client.query<OfferedLine & { itemRef: string | null }>(
+    `SELECT id::text AS "productRef", product, item_ref AS "itemRef" FROM (${productsSql()}) x
       WHERE mark = $3 ORDER BY checked_at NULLS FIRST, id LIMIT $4`,
     [scope.tenantId, scope.storeIds, mark, limit],
   );
@@ -234,12 +285,15 @@ export interface ProductNow {
   readonly mark: Mark;
   readonly askedAt: Date | null;
   readonly checkedAt: Date | null;
+  /** The code of its active link, or null. */
+  readonly itemRef: string | null;
 }
 
 /** Where the named products stand now; a retired or inactive one is absent. */
 export async function productsNow(client: PoolClient, scope: ProductScope, ids: readonly string[]): Promise<Map<string, ProductNow>> {
   const r = await client.query<ProductNow & { id: string }>(
-    `SELECT id::text AS id, product, mark, asked_at AS "askedAt", checked_at AS "checkedAt" FROM (${productsSql("AND p.id = ANY($3::uuid[])")}) x`,
+    `SELECT id::text AS id, product, mark, asked_at AS "askedAt", checked_at AS "checkedAt", item_ref AS "itemRef"
+       FROM (${productsSql("AND p.id = ANY($3::uuid[])")}) x`,
     [scope.tenantId, scope.storeIds, ids],
   );
   return new Map(r.rows.map((x) => [x.id, x]));
