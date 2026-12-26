@@ -219,3 +219,46 @@ describe('showRefusalAndExit', () => {
     expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 });
+
+describe('refuseFatalStartup with a support file (RTV-168)', () => {
+  const pressing = (response: number) => harness(() => Promise.resolve({ response }));
+  const full = new DatabaseOpenError(sqliteError('SQLITE_FULL'));
+
+  it('offers the button, and exits without saving on «close»', async () => {
+    const h = pressing(0);
+    const saveSupportFile = vi.fn(() => Promise.resolve({ kind: 'saved' }));
+
+    refuseFatalStartup(full, { ...h, saveSupportFile });
+    await settle();
+
+    expect(h.dialog.showMessageBox.mock.calls.at(0)?.[0].buttons).toHaveLength(2);
+    expect(saveSupportFile).not.toHaveBeenCalled();
+    expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it.each([
+    [{ kind: 'saved' }, 2],
+    [{ kind: 'refused', reason: 'disk_full' }, 2],
+    [{ kind: 'cancelled' }, 1],
+  ])('saves, says how it went (%o), then exits', async (result, dialogs) => {
+    const h = pressing(1);
+    const saveSupportFile = vi.fn(() => Promise.resolve(result));
+
+    refuseFatalStartup(full, { ...h, saveSupportFile });
+    await settle();
+
+    expect(saveSupportFile).toHaveBeenCalledExactlyOnceWith('disk_full (SQLITE_FULL)');
+    expect(h.dialog.showMessageBox).toHaveBeenCalledTimes(dialogs);
+    expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('still exits when saving throws', async () => {
+    const h = pressing(1);
+    refuseFatalStartup(full, {
+      ...h,
+      saveSupportFile: () => Promise.reject(new Error('no window')),
+    });
+    await settle();
+    expect(h.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});
