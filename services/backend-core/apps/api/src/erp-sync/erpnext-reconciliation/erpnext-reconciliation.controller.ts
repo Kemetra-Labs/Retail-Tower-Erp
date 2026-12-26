@@ -10,6 +10,7 @@
  *
  * Routes (under /api/v1/catalog/erpnext-reconciliation — the 014 namespace):
  *   GET /postings/backlog   listPostingBacklog (US1 🎯)
+ *   GET /postings/expired-held   listExpiredHeldPostings (RTV-118)
  *   (repair + run/report routes land in 017-US2 / 017-US3)
  *
  * `tenant_id` resolves server-side from `request.context`, never the query/body
@@ -44,7 +45,9 @@ import { TenantContextGuard } from "../../context/tenant-context.guard";
 import type { ResolvedContext, TenantContextRequest } from "../../context/types";
 import {
   ListBacklogQuerySchema,
+  ListExpiredHeldQuerySchema,
   type ListBacklogQuery,
+  type ListExpiredHeldQuery,
 } from "./dto/list-backlog-query.dto";
 import {
   ListResultsQuerySchema,
@@ -61,6 +64,7 @@ import {
   RepairNotFoundError,
   RunNotFoundError,
   StoreNotFoundError,
+  type ListExpiredHeldResult,
   type RecordedRepair,
   type ReconciliationRunBody,
   type ReconciliationResultBody,
@@ -134,6 +138,24 @@ export class ErpnextReconciliationController {
     return { items: result.items, nextCursor: result.nextCursor };
   }
 
+  /** GET — the sales held from ERPNext for an expired batch, in the caller's scoped stores (RTV-118). */
+  @Get("api/v1/catalog/erpnext-reconciliation/postings/expired-held")
+  @UseGuards(RolesGuard)
+  @Roles(...POSTING_BACKLOG_ROLES)
+  @Auditable("erpnext_reconciliation.expired_held.listed")
+  @ConsoleRateLimit("expensiveRead")
+  async listExpiredHeldPostings(
+    @Req() request: TenantContextRequest,
+    @Query(new ZodValidationPipe(ListExpiredHeldQuerySchema)) query: ListExpiredHeldQuery,
+  ): Promise<ListExpiredHeldResult> {
+    return this.service.listExpiredHeldPostings({
+      ...this.requireTenant(request),
+      cursor: query.cursor !== undefined ? BigInt(query.cursor) : null,
+      limit: query.limit ?? 100,
+      ...(query.storeId ? { storeId: query.storeId } : {}),
+    });
+  }
+
   /** POST — repair (re-offer) a posting dead-letter (US2). Idempotent (O-3). */
   // NO @Auditable here: the service writes the audit_events row IN-TRANSACTION
   // (FR-014, atomic with the repair). The async @Auditable interceptor would
@@ -198,7 +220,7 @@ export class ErpnextReconciliationController {
         throw new NotFoundException({ code: "not_found", message: "Work item not found." });
       }
       if (err instanceof ReResolveConflictError) {
-        throw new ConflictException({ code: "not_re_resolvable", message: err.message });
+        throw new ConflictException({ code: err.code, message: err.message });
       }
       throw err;
     }

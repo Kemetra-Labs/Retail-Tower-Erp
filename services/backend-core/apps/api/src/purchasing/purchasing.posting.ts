@@ -99,6 +99,8 @@ export interface PurchaseInvoiceBody {
   readonly vatApplies: boolean;
   readonly supplierTotal: string;
   readonly againstReceipts?: readonly string[];
+  /** RTV-127: the supplier's date, when the invoice posts later than it (lines of receipts from before the books). */
+  readonly supplierInvoiceDate?: string;
   readonly warehouseRef?: WarehouseRefBody;
   readonly lines: readonly PurchaseInvoiceLineBody[];
 }
@@ -116,6 +118,7 @@ export function purchaseInvoiceBody(input: PurchaseInvoiceBody): PurchaseInvoice
     vatApplies: input.vatApplies,
     supplierTotal: input.supplierTotal,
     ...(input.basis === 'receipts' ? { againstReceipts: [...(input.againstReceipts ?? [])] } : { warehouseRef: input.warehouseRef! }),
+    ...(input.supplierInvoiceDate === undefined ? {} : { supplierInvoiceDate: input.supplierInvoiceDate }),
     lines: input.lines.map((l) => ({
       lineRef: l.lineRef,
       receiptLineRef: l.receiptLineRef,

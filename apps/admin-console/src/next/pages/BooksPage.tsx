@@ -251,6 +251,7 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
         valid={p.store.valid}
         stores={p.stores}
         allowed={p.allowed}
+        isOwner={p.scope.role === "owner"}
       />
       <AskSlot slot={p.ask} label={p.c.askSlotLabel} />
     </>

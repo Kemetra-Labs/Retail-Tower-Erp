@@ -16,6 +16,13 @@
 > * POS was **not inspected**. No runtime, ERPNext bench or database was exercised. Every ERPNext-behaviour statement
 >   marked **NOT VERIFIED** needs bench evidence in the slice that relies on it.
 
+> **RTV-112 (2026-12-26) built this, switched off.** Where it differs from the text below: ERPNext v16 was run on a
+> practice site. With till payments on the credit note, ERPNext lowers the original invoice correctly but leaves a
+> false open amount on the credit note, which the Connector clears with ERPNext's own
+> `update_voucher_outstanding`. When the payer has already paid more than would remain, the credit note keeps the
+> amount as the payer's credit (`update_outstanding_for_self`). The switch is
+> `ERPNEXT_FEED_CREDIT_REVERSALS_ENABLED` (deploy/README.md).
+
 **Goal:** define how a void or return of a sale with payer responsibilities reaches ERPNext, so that the RT-418
 posting-feed hold on those reversals (035 OQ-4 carve) can be lifted safely.
 

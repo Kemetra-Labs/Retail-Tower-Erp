@@ -290,17 +290,33 @@ export type ReturnDisposition = 'needs_support' | 'closed';
 
 export interface ReturnsLookupRequest {
   readonly saleNumber: string;
+  /**
+   * RTV-152: which sale, when the number alone does not say (the manager picked one of several), and
+   * on a quote or submit the sale the lookup showed. Main re-reads and checks it; it is never trusted.
+   */
+  readonly saleRef?: string;
 }
 
-export interface ReturnsQuoteRequest {
-  readonly saleNumber: string;
+export interface ReturnsQuoteRequest extends ReturnsLookupRequest {
   readonly lines: readonly ReturnLineInput[];
 }
 
 export type ReturnsSubmitRequest = ReturnsQuoteRequest;
 
+/** RTV-152: one of several sales of the store that carry the same number. */
+export interface SaleChoiceView {
+  readonly saleRef: string;
+  readonly soldHere: boolean;
+  /** The till that sold it, when known. */
+  readonly terminalLabel: string | null;
+  readonly soldAt: string;
+  /** Null for a sale the server has not received. */
+  readonly totalMinor: number | null;
+}
+
 export type ReturnsLookupResponse =
   | { readonly kind: 'ok'; readonly sale: ReturnableSaleView }
+  | { readonly kind: 'choose'; readonly sales: readonly SaleChoiceView[] }
   | ReturnsRefused;
 
 export type ReturnsQuoteResponse =

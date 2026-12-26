@@ -21,6 +21,7 @@
  * Docker policy mirrors the other worker DB specs: HARD failure unless
  * MIGRATION_TEST_ALLOW_SKIP=1.
  */
+import { LOST_CREDIT_SALE_MESSAGE } from "@data-pulse-2/db";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -557,6 +558,41 @@ describe("PostingRequestedConsumer.handle — RT-418 the payer link is frozen wi
     const voidId = await seedVoid(e, saleId, "01900000-0000-7000-8000-0000005e418d");
     await c.handle(reversalEvent(saleId, voidId, { eventId: "01900000-0000-7000-8000-0000000ev419" }));
     expect(await payerRefsOf(e, voidId)).toEqual(["CUST-418"]);
+  });
+
+  it("RTV-112: a void of a credit sale that needs reconciliation is closed with the same category", async () => {
+    if (skip) return;
+    const e = guard();
+    const saleId = "01900000-0000-7000-8000-00000050e112";
+    await seedSale(e, { id: saleId, store: STORE_MAPPED, externalId: "rtv112-1", tenantProductRef: TPRODUCT });
+    await e.admin.query(`UPDATE sales SET responsibility_count = 1 WHERE id = $1`, [saleId]);
+    await e.admin.query(
+      `INSERT INTO sale_responsibilities (tenant_id, store_id, sale_id, payer_id, amount, sequence)
+       VALUES ($1, $2, $3, $4, 5, 1)`,
+      [TENANT, STORE_MAPPED, saleId, PAYER_418],
+    );
+    const c = new PostingRequestedConsumer(e.app);
+    await c.handle(salePostEvent(saleId, "01900000-0000-7000-8000-0000000ev112"));
+    await e.admin.query(
+      `UPDATE erpnext_posting_status SET status = 'permanently_rejected', rejection_category = 'reconciliation_required'
+        WHERE source_ref_id = $1`,
+      [saleId],
+    );
+
+    const voidId = await seedVoid(e, saleId, "01900000-0000-7000-8000-0000005e112d");
+    await c.handle(reversalEvent(saleId, voidId, { eventId: "01900000-0000-7000-8000-0000000ev113" }));
+
+    const row = await e.admin.query(
+      `SELECT status, rejection_category, rejection_message FROM erpnext_posting_status WHERE source_ref_id = $1`,
+      [voidId],
+    );
+    expect(row.rows).toEqual([
+      {
+        status: "permanently_rejected",
+        rejection_category: "reconciliation_required",
+        rejection_message: LOST_CREDIT_SALE_MESSAGE,
+      },
+    ]);
   });
 
   it("a credit sale frozen with no payer link logs one operator signal (the feed holds it)", async () => {

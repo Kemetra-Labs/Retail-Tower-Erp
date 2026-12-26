@@ -13,6 +13,8 @@
 import type { Database as SqlJsDatabase } from 'sql.js';
 
 import type { AuditEvent } from '../../../../shared/audit/event-shape.js';
+import { SALE_HISTORY_PATH } from '../../../sale-history/sale-history-client.js';
+import { wirePage } from '../../../sale-history/__tests__/__helpers__/wire-fixtures.js';
 import { AuditEmitter } from '../../../audit/audit-emitter.js';
 import { bindAuditEventsStoreDb } from '../../../audit/audit-events-store.js';
 import type { DatabaseHandle } from '../../../db/client.js';
@@ -319,6 +321,8 @@ export class FakeBackend {
   onExecution: ExecutionResponder = (call, backend) => backend.recordExecutionIdempotently(call);
   /** RT-1543: executions recorded so far, by Idempotency-Key. */
   readonly executions = new Map<string, RecordedExecution>();
+  /** RTV-152: how the store's sale history answers; by default the store has no sale. */
+  onHistory: () => Response = () => jsonResponse(200, wirePage({ items: [] }));
   /** Runs while a readSale GET is in flight (to change the session mid-request). */
   onRead: (() => void) | null = null;
   /** When set, the `readSale` answer per requested saleRef (else `sale`). */
@@ -337,6 +341,7 @@ export class FakeBackend {
   private readonly routes: Readonly<Record<string, (call: RecordedCall) => Promise<Response>>> = {
     GET: async (call) => {
       if (call.url.includes(STATUS_ROUTE)) return await this.onStatus(call, this);
+      if (call.url.includes(SALE_HISTORY_PATH)) return this.onHistory();
       if (this.readLatency !== null) await this.readLatency();
       return this.answerRead(call);
     },

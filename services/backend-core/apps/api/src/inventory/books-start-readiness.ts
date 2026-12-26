@@ -34,3 +34,13 @@ export async function zonesMatchErpSite(client: PoolClient, tenantId: string, zo
   const matching = await zonesMatching(client, zones, site.name, now);
   return zones.every((zone) => matching.has(zone));
 }
+
+/** RTV-127: whether any product has a quantity on hand (or a negative balance) in any store of the tenant. */
+export async function hasStockOnHand(client: Pick<PoolClient, "query">, tenantId: string): Promise<boolean> {
+  const r = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM stock_movements WHERE tenant_id = $1
+                     GROUP BY store_id, tenant_product_ref HAVING sum(quantity) <> 0) AS found`,
+    [tenantId],
+  );
+  return r.rows[0]?.found === true;
+}

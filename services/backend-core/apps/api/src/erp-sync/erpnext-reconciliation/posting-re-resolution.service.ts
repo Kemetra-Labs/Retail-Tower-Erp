@@ -18,6 +18,12 @@
  * the sale's current version.
  * A connector post that raced the re-resolution echoes the superseded version
  * on its ack and is recorded for reconciliation, never as posted (RT-332).
+ *
+ * RTV-118: a sale held because its batch was expired is released by this same
+ * operation, by the owner only, once the date is corrected in Retail Tower AND
+ * in ERPNext. Until then it is refused with the reason, never recorded as done.
+ * A pending credit note of that sale (a void or return made while it was held)
+ * is re-frozen from the released version, after the sale.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
@@ -28,11 +34,51 @@ import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
 import { isVatLineTreatmentEnabled } from "../erpnext-posting/vat-line-treatment-gate";
 import { RepairNotFoundError, type RepairPostingInput } from "./erpnext-reconciliation.service";
-import { freezeInputOf, freezeOperatorResolution, insertAuditEvent, isStoreWritable } from "./posting-resolution.writer";
+import { readTrackedSellingOn } from "../../inventory";
+import { expiredHeldSales, type ExpiredHeldNextStep } from "./expired-held-postings";
+import {
+  expiredHoldWasReleased,
+  freezeInputOf,
+  freezeOperatorResolution,
+  insertAuditEvent,
+  isStoreWritable,
+} from "./posting-resolution.writer";
+
+type ReResolveRefusal =
+  | "not_re_resolvable"
+  | "tracked_selling_off"
+  | "expired_release_owner_only"
+  | "batch_expired_in_retail_tower"
+  | "batch_expired_in_erpnext"
+  | "erpnext_batch_expiry_unknown"
+  | "batch_not_linked_to_erpnext";
+
+const EXPIRED_REFUSALS: Readonly<Record<ExpiredHeldNextStep, readonly [ReResolveRefusal, string]>> = {
+  await_erpnext_date: [
+    "erpnext_batch_expiry_unknown",
+    "ERPNext has not reported this batch's expiry date yet; wait for the next stock run",
+  ],
+  correct_in_erpnext: [
+    "batch_expired_in_erpnext",
+    "ERPNext still has the batch expired on the sale date; correct the date on the Batch in ERPNext, then wait for a stock run",
+  ],
+  correct_in_retail_tower: [
+    "batch_expired_in_retail_tower",
+    "Retail Tower still has the batch expired on the sale date; correct its expiry date",
+  ],
+  await_batch_link: [
+    "batch_not_linked_to_erpnext",
+    "another line's batch is not linked to an ERPNext Batch yet, so ERPNext is not offered this sale",
+  ],
+  release: ["expired_release_owner_only", "only the owner can release a sale of an expired batch"],
+};
 
 /** The 409: the intent is not re-resolvable in its current state. */
 export class ReResolveConflictError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly code: ReResolveRefusal = "not_re_resolvable",
+  ) {
     super(message);
     this.name = "ReResolveConflictError";
   }
@@ -75,15 +121,29 @@ export class ErpnextPostingReResolutionService {
             `only a pending posting intent can be re-resolved (this one is ${row.status})`,
           );
         }
-        await assertNoReversalLineage(client, row);
-        const version = await freezeOperatorResolution(client, freezeInputOf(input, row));
+        const heldExpired = await hasExpiredHold(client, input.workItemRef, row.current_resolution_version);
+        await assertNoReversalLineage(client, row, heldExpired);
+        const releaseExpiredHold = heldExpired
+          ? await this.isOwner(client, input)
+          : await expiredHoldWasReleased(client, input.workItemRef);
+        const version = await freezeOperatorResolution(client, { ...freezeInputOf(input, row), releaseExpiredHold });
         if (version === null) {
           throw new ReResolveConflictError("the current mappings do not resolve this posting intent");
         }
+        if (heldExpired) await assertExpiredHoldReleased(client, input, version);
         await assertResolutionChanged(client, input.workItemRef, version, row.current_resolution_version);
-        return this.record(client, input, version, row.current_resolution_version);
+        const recorded = await this.record(client, input, version, row.current_resolution_version, heldExpired);
+        if (heldExpired) await releaseCreditNotes(client, input, row);
+        return recorded;
       },
     );
+  }
+
+  /** RTV-118: the release is the owner's (a platform admin passes, as on every owner-only route). */
+  private async isOwner(client: PoolClient, input: RepairPostingInput): Promise<boolean> {
+    if (input.context.isPlatformAdmin) return true;
+    const role = await this.memberships.findRoleCodeForUserInTenant(input.actorUserId, input.tenantId, client);
+    return role === "owner";
   }
 
   /** FOR UPDATE: serializes against a concurrent ack / repair of the same row. */
@@ -110,6 +170,7 @@ export class ErpnextPostingReResolutionService {
     input: RepairPostingInput,
     version: number,
     previous: number | null,
+    releasedExpiredHold: boolean,
   ): Promise<RecordedReResolution> {
     const r = await client.query<{ updated_at: Date }>(
       `UPDATE erpnext_posting_status
@@ -126,6 +187,7 @@ export class ErpnextPostingReResolutionService {
       metadata: {
         resolution_version: version,
         previous_resolution_version: previous,
+        ...(releasedExpiredHold ? { released_expired_hold: true } : {}),
         ...(input.readVatTreatmentAgain === true ? { vat_treatment_read_again: true } : {}),
       },
     });
@@ -138,20 +200,95 @@ export class ErpnextPostingReResolutionService {
   }
 }
 
-/** A reversal, or a sale a reversal intent already copies, keeps its lineage. */
-async function assertNoReversalLineage(client: PoolClient, row: IntentRow): Promise<void> {
+/**
+ * A reversal, or a sale a reversal intent already copies, keeps its lineage. RTV-118: an expired-held sale never
+ * reached ERPNext, so its unposted credit notes do not pin it; a posted one does.
+ */
+async function assertNoReversalLineage(client: PoolClient, row: IntentRow, heldExpired: boolean): Promise<void> {
   if (row.kind === "reversal") {
     throw new ReResolveConflictError(
       "a reversal follows its sale's resolution and cannot be re-resolved",
     );
   }
   const reversal = await client.query(
-    `SELECT 1 FROM erpnext_posting_status WHERE sale_id = $1 AND kind = 'reversal' LIMIT 1`,
-    [row.sale_id],
+    `SELECT 1 FROM erpnext_posting_status
+      WHERE sale_id = $1 AND kind = 'reversal'
+        AND (NOT $2::boolean OR status IN ('posted', 'verified_noop'))
+      LIMIT 1`,
+    [row.sale_id, heldExpired],
   );
   if (reversal.rows.length > 0) {
     throw new ReResolveConflictError(
       "this sale already has a reversal intent pinned to its current resolution",
+    );
+  }
+}
+
+async function hasExpiredHold(client: PoolClient, intentId: string, version: number | null): Promise<boolean> {
+  if (version === null) return false;
+  const r = await client.query(
+    `SELECT 1 FROM erpnext_posting_resolution
+      WHERE intent_id = $1 AND resolution_version = $2 AND erp_hold_cause = 'expired' LIMIT 1`,
+    [intentId, version],
+  );
+  return r.rows.length > 0;
+}
+
+/**
+ * RTV-118: success means the feed can offer the sale. Refuse (and roll the new version back) while any line is still
+ * held, for this cause or another, or while tracked selling is off, which holds every tracked line.
+ */
+async function assertExpiredHoldReleased(
+  client: PoolClient,
+  input: RepairPostingInput,
+  version: number,
+): Promise<void> {
+  if (await hasExpiredHold(client, input.workItemRef, version)) {
+    // The new version is the current one for this read only; the refusal rolls it back.
+    await client.query(`UPDATE erpnext_posting_status SET current_resolution_version = $2 WHERE id = $1`, [
+      input.workItemRef,
+      version,
+    ]);
+    const held = (await expiredHeldSales(client, input.tenantId, [input.workItemRef])).get(input.workItemRef);
+    const [code, message] = EXPIRED_REFUSALS[held?.nextStep ?? "correct_in_retail_tower"];
+    throw new ReResolveConflictError(message, code);
+  }
+  const otherHold = await client.query(
+    `SELECT 1 FROM erpnext_posting_resolution
+      WHERE intent_id = $1 AND resolution_version = $2 AND erp_hold_cause IS NOT NULL LIMIT 1`,
+    [input.workItemRef, version],
+  );
+  if (otherHold.rows.length > 0) {
+    const [code, message] = EXPIRED_REFUSALS.await_batch_link;
+    throw new ReResolveConflictError(message, code);
+  }
+  if (!(await readTrackedSellingOn(client, input.tenantId))) {
+    throw new ReResolveConflictError("tracked selling is off, so ERPNext is not offered this sale", "tracked_selling_off");
+  }
+}
+
+/** RTV-118: the sale's unposted credit notes follow it to the released version, later in the feed than the sale. */
+async function releaseCreditNotes(client: PoolClient, input: RepairPostingInput, sale: IntentRow): Promise<void> {
+  const notes = await client.query<{ id: string }>(
+    `SELECT id FROM erpnext_posting_status
+      WHERE sale_id = $1 AND kind = 'reversal' AND status = 'pending'
+      ORDER BY sequence FOR UPDATE`,
+    [sale.sale_id],
+  );
+  for (const note of notes.rows) {
+    const version = await freezeOperatorResolution(client, {
+      tenantId: input.tenantId,
+      intentId: note.id,
+      kind: "reversal",
+      saleId: sale.sale_id,
+      storeId: sale.store_id,
+    });
+    if (version === null) continue;
+    await client.query(
+      `UPDATE erpnext_posting_status
+          SET current_resolution_version = $2, sequence = DEFAULT, retry_count = 0, updated_at = now()
+        WHERE id = $1`,
+      [note.id, version],
     );
   }
 }

@@ -36,6 +36,8 @@ export {
   insertCutoverBatch,
   insertOpeningPart,
   latestCutoverBatch,
+  completeEmptyOpening,
+  openingCarriedInvoicesRelationSql,
   offerOpeningPartsAgain,
   OPENING_SOURCE_SYSTEM,
   openingStockBodies,

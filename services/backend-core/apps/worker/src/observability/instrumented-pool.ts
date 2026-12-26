@@ -35,7 +35,6 @@ const logger = new Logger("db.pool");
  */
 export class InstrumentedPool extends withSlowQueryRecorder(Pool, recordDbSlowQuery) {
   constructor(config?: PoolConfig) {
-    // RTV-21: a cutover refuses while a runtime connection lacks this name (a release that predates Pricing).
     super({ application_name: PRICING_RUNTIME_APPLICATION_NAME, ...config });
     onPoolClientError(this, (message) => logger.warn(message));
   }

@@ -33,9 +33,18 @@
  *     edge map is repaired and re-posted, but an expired lot goes to the owner
  *     (RT-50 B1), so a repair alone must not release it.
  *
+ * RTV-118: the owner releases an `expired` hold once the date has been
+ * corrected in BOTH systems. Only an operator freeze that asks for it
+ * ({@link resolutionTrackingSelectReleasingExpired}) drops the hold, and only
+ * for a line whose batch was not expired on the sale's business date by the
+ * Retail Tower date and by ERPNext's last reported date
+ * ({@link expiredLineCorrectedSql}).
+ *
  * A LEFT JOIN LATERAL ... ON true, so a line is never dropped: the writers'
  * INSERTs stay all-or-nothing over the sale lines.
  */
+
+import { latestErpBatchExpiriesRelationSql } from "./inventory-effects/erp-batch-expiry";
 
 /** The four frozen tracking columns, in INSERT order. */
 export const RESOLUTION_TRACKING_COLUMNS =
@@ -83,3 +92,83 @@ export function resolutionTrackingJoin(line: string): string {
 /** The select list for {@link resolutionTrackingJoin}'s `trk`, in INSERT order. */
 export const resolutionTrackingSelect =
   "trk.tracking_mode, trk.tracking_identity_id, trk.erpnext_batch_ref, trk.erp_hold_cause";
+
+/**
+ * RTV-118: a batch with expiry `date` covers a sale of `businessDate` (G7-5: sellable through the date). Without a
+ * date it covers it only when the product does not require one (fail closed).
+ */
+function expiryCoversSql(date: string, businessDate: string, expiryRequired: string): string {
+  return `COALESCE(${date} >= ${businessDate}, NOT ${expiryRequired})`;
+}
+
+/**
+ * RTV-118: true when the line recorded as expired at capture was not expired on its business date by BOTH current
+ * dates. ERPNext's date must be known (read by a store that still has a stock warehouse): unknown is not corrected.
+ */
+function expiredLineCorrectedSql(lineId: string, identityId: string, tenantParam: string): string {
+  return `EXISTS (
+    SELECT 1
+      FROM sale_line_findings xf
+      JOIN tracking_identities xi ON xi.id = ${identityId} AND xi.tenant_id = xf.tenant_id
+      JOIN tenant_products xp ON xp.id = xi.tenant_product_ref
+      JOIN ${latestErpBatchExpiriesRelationSql("xe", tenantParam)} ON xe.tracking_identity_id = xi.id
+     WHERE xf.sale_line_id = ${lineId} AND xf.tenant_id = ${tenantParam}
+       AND xf.kind = 'erp_intent_held' AND xf.cause = 'expired'
+       AND ${expiryCoversSql("xi.expiry_date", "xf.business_date", "xp.expiry_required")}
+       AND ${expiryCoversSql("xe.expiry_date::date", "xf.business_date", "xp.expiry_required")})`;
+}
+
+/** {@link resolutionTrackingSelect} with the `expired` hold dropped for a corrected line (RTV-118). */
+export function resolutionTrackingSelectReleasingExpired(line: string, tenantParam: string): string {
+  return `trk.tracking_mode, trk.tracking_identity_id, trk.erpnext_batch_ref,
+                CASE WHEN trk.erp_hold_cause = 'expired'
+                      AND ${expiredLineCorrectedSql(`${line}.id`, "trk.tracking_identity_id", tenantParam)}
+                     THEN NULL ELSE trk.erp_hold_cause END`;
+}
+
+/**
+ * RTV-118: intent $1's current version has a line recorded as expired at capture that is offered without a hold, so
+ * the owner has already released it. A later re-freeze keeps the release (while the dates still cover the sale).
+ */
+export const EXPIRED_HOLD_WAS_RELEASED_SQL = `SELECT 1
+   FROM erpnext_posting_status s
+   JOIN erpnext_posting_resolution r
+     ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
+   JOIN sale_line_findings f
+     ON f.sale_line_id = r.sale_line_id AND f.tenant_id = r.tenant_id
+    AND f.kind = 'erp_intent_held' AND f.cause = 'expired'
+  WHERE s.id = $1 AND r.tracking_identity_id IS NOT NULL AND r.erp_hold_cause IS NULL
+  LIMIT 1`;
+
+/**
+ * RTV-118: the expired-held lines of intents `$2::uuid[]` (their current versions), with both dates and whether each
+ * covers the sale. `$1` is the tenant. `productName` comes from the Catalog, the rest from Inventory and the edge map.
+ */
+export const EXPIRED_HELD_LINES_SQL = `SELECT s.id::text AS intent_id, r.sale_line_id::text AS sale_line_id,
+         p.name AS product_name, i.code AS batch_code,
+         f.business_date::text AS business_date,
+         i.expiry_date::text AS expiry_date,
+         e.tracking_identity_id IS NOT NULL AS erp_expiry_known,
+         e.expiry_date AS erp_expiry_date,
+         ${expiryCoversSql("i.expiry_date", "f.business_date", "p.expiry_required")} AS retail_covers,
+         (e.tracking_identity_id IS NOT NULL
+           AND ${expiryCoversSql("e.expiry_date::date", "f.business_date", "p.expiry_required")}) AS erp_covers,
+         EXISTS (
+           SELECT 1 FROM erpnext_posting_resolution o
+            WHERE o.intent_id = s.id AND o.resolution_version = s.current_resolution_version
+              AND o.tracking_identity_id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM erpnext_tracking_map om
+                               WHERE om.tracking_identity_id = o.tracking_identity_id
+                                 AND om.kind = 'batch')) AS batch_unlinked
+    FROM erpnext_posting_status s
+    JOIN erpnext_posting_resolution r
+      ON r.intent_id = s.id AND r.resolution_version = s.current_resolution_version
+     AND r.erp_hold_cause = 'expired'
+    JOIN sale_line_findings f
+      ON f.sale_line_id = r.sale_line_id AND f.tenant_id = r.tenant_id
+     AND f.kind = 'erp_intent_held' AND f.cause = 'expired'
+    JOIN tracking_identities i ON i.id = r.tracking_identity_id AND i.tenant_id = r.tenant_id
+    JOIN tenant_products p ON p.id = i.tenant_product_ref
+    LEFT JOIN ${latestErpBatchExpiriesRelationSql("e", "$1")} ON e.tracking_identity_id = i.id
+   WHERE s.tenant_id = $1 AND s.id = ANY($2::uuid[])
+   ORDER BY s.sequence, r.sale_line_id`;
