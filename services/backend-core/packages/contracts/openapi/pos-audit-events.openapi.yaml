@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Audit Events API
-  version: "1.3.0-draft"
+  version: "1.4.0-draft"
   description: >
     POS-Pulse 004 Backend Wave 2 audit-event sync surface. One endpoint —
     `POST /api/pos/v1/audit-events` — accepts batches of locally-emitted
@@ -71,6 +71,12 @@ info:
     one for a category outside the catalogue, is documented as
     non-retryable (see `RejectedEvent`); no new rejection value and no
     request-level 4xx.
+
+
+    RTV-170 (1.4.0-draft; [GATED]): the `tender.reversed` payload gains the
+    optional key `external_method` (`mobile_wallet` or `instapay`), sent only
+    for an `external_card_terminal` line that was a mobile wallet or InstaPay
+    payment. A line without it is the card machine, as before. Additive.
 servers:
   - url: https://api.example.com
 paths:
@@ -368,7 +374,8 @@ components:
                                             tender_type, reversed_at,
                                             attribution_operator_id,
                                             manual_void_required,
-                                            reversal_pending_since? }
+                                            reversal_pending_since?,
+                                            external_method? }
               tender.reversal_pending:    { tender_line_id, payment_attempt_id,
                                             tender_type, reversal_pending_since,
                                             attribution_operator_id }
@@ -411,7 +418,9 @@ components:
             `policy_version` is 1–64 characters of `[A-Za-z0-9_:.-]`.
             `cart.held_cancelled_by_manager` `kind` is `draft` or
             `handed_off`; `tender_type` is `cash`,
-            `external_card_terminal` or `internal_voucher`; `parked`,
+            `external_card_terminal` or `internal_voucher`; `external_method`
+            is `mobile_wallet` or `instapay` and only goes with
+            `external_card_terminal`; `parked`,
             `cash_returned_confirmed`, `card_void_confirmed_on_terminal` and
             `manual_void_required` are booleans. For a manager-approved
             action the requester is `acting_operator_id` and the approver is
